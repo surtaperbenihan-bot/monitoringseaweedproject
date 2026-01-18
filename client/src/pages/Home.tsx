@@ -1,4 +1,4 @@
-import { useProjects } from "@/hooks/use-projects";
+import { useProjects, useProjectProgress } from "@/hooks/use-projects";
 import MapComponent from "@/components/MapComponent";
 import Navigation from "@/components/Navigation";
 import CreateProjectDialog from "@/components/CreateProjectDialog";
@@ -9,7 +9,7 @@ import { format } from "date-fns";
 
 export default function Home() {
   const { data: projects, isLoading, error } = useProjects();
-
+  
   const totalValue = projects?.reduce((sum, p) => sum + p.contractValue, 0) || 0;
   const activeProjects = projects?.filter(p => p.status === "In Progress").length || 0;
 
@@ -109,43 +109,69 @@ export default function Home() {
             
             <div className="space-y-4">
               {projects?.slice(0, 5).map(project => (
-                <Link key={project.id} href={`/projects/${project.id}`}>
-                  <div className="group bg-white p-4 rounded-xl border border-border/60 hover:border-primary/50 hover:shadow-md transition-all cursor-pointer">
-                    <div className="flex justify-between items-start mb-2">
-                      <h3 className="font-semibold text-gray-900 group-hover:text-primary transition-colors">
-                        {project.name}
-                      </h3>
-                      <ArrowUpRight className="w-4 h-4 text-muted-foreground group-hover:text-primary" />
-                    </div>
-                    
-                    <div className="flex items-center gap-2 mb-3">
-                       <span className={`text-[10px] uppercase tracking-wider font-bold px-2 py-0.5 rounded-sm ${
-                        project.status === 'Completed' ? 'bg-green-100 text-green-700' :
-                        project.status === 'Delayed' ? 'bg-red-100 text-red-700' :
-                        'bg-blue-100 text-blue-700'
-                      }`}>
-                        {project.status}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        Started {format(new Date(project.startDate), 'MMM yyyy')}
-                      </span>
-                    </div>
-
-                    <div className="flex justify-between items-end">
-                      <div>
-                        <p className="text-[10px] text-muted-foreground uppercase font-semibold">Value</p>
-                        <p className="text-sm font-medium font-mono text-gray-700">
-                          {new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', notation: 'compact' }).format(project.contractValue)}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </Link>
+                <ProjectListItem key={project.id} project={project} />
               ))}
             </div>
           </div>
         </div>
       </main>
     </div>
+  );
+}
+
+function ProjectListItem({ project }: { project: any }) {
+  const { data: progress } = useProjectProgress(project.id);
+  const latestProgress = progress && progress.length > 0 
+    ? [...progress].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0]
+    : null;
+
+  return (
+    <Link href={`/projects/${project.id}`}>
+      <div className="group bg-white p-4 rounded-xl border border-border/60 hover:border-primary/50 hover:shadow-md transition-all cursor-pointer">
+        <div className="flex justify-between items-start mb-2">
+          <h3 className="font-semibold text-gray-900 group-hover:text-primary transition-colors">
+            {project.name}
+          </h3>
+          <ArrowUpRight className="w-4 h-4 text-muted-foreground group-hover:text-primary" />
+        </div>
+        
+        <div className="flex items-center gap-2 mb-3">
+           <span className={`text-[10px] uppercase tracking-wider font-bold px-2 py-0.5 rounded-sm ${
+            project.status === 'Completed' ? 'bg-green-100 text-green-700' :
+            project.status === 'Delayed' ? 'bg-red-100 text-red-700' :
+            'bg-blue-100 text-blue-700'
+          }`}>
+            {project.status}
+          </span>
+          <span className="text-xs text-muted-foreground">
+            Started {format(new Date(project.startDate), 'MMM yyyy')}
+          </span>
+        </div>
+
+        <div className="flex justify-between items-end">
+          <div className="flex-1 mr-4">
+            <div className="flex justify-between text-[10px] text-muted-foreground uppercase font-semibold mb-1">
+              <span>Progress</span>
+              <span>{latestProgress?.actualProgress.toFixed(1) || 0}%</span>
+            </div>
+            <div className="h-1.5 w-full bg-gray-100 rounded-full overflow-hidden">
+              <div 
+                className={`h-full transition-all duration-500 ${
+                  !latestProgress ? 'bg-gray-300' :
+                  latestProgress.actualProgress >= latestProgress.plannedProgress ? 'bg-emerald-500' : 'bg-amber-500'
+                }`}
+                style={{ width: `${latestProgress?.actualProgress || 0}%` }}
+              />
+            </div>
+          </div>
+          <div className="text-right">
+            <p className="text-[10px] text-muted-foreground uppercase font-semibold">Value</p>
+            <p className="text-sm font-medium font-mono text-gray-700">
+              {new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', notation: 'compact' }).format(project.contractValue)}
+            </p>
+          </div>
+        </div>
+      </div>
+    </Link>
   );
 }

@@ -44,8 +44,13 @@ export default function ProjectDetail() {
   };
 
   const latestProgress = progress && progress.length > 0 
-    ? progress.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0] 
+    ? [...progress].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0] 
     : null;
+
+  const totalDays = project ? Math.ceil((new Date(project.endDate).getTime() - new Date(project.startDate).getTime()) / (1000 * 60 * 60 * 24)) : 0;
+  const daysElapsed = project ? Math.max(0, Math.ceil((new Date().getTime() - new Date(project.startDate).getTime()) / (1000 * 60 * 60 * 24))) : 0;
+  const remainingDays = Math.max(0, totalDays - daysElapsed);
+  const timeProgress = totalDays > 0 ? Math.min(100, (daysElapsed / totalDays) * 100) : 0;
 
   return (
     <div className="min-h-screen bg-muted/30 pb-20">
@@ -96,6 +101,62 @@ export default function ProjectDetail() {
               <AddProgressLogDialog projectId={project.id} />
             </div>
           </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-8">
+          <Card className="lg:col-span-2 overflow-hidden border-primary/10">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 bg-primary/5">
+              <CardTitle className="text-base font-bold">Overall Physical Progress</CardTitle>
+              <div className="text-right">
+                <span className="text-2xl font-bold text-primary">{latestProgress?.actualProgress.toFixed(1) || 0}%</span>
+                <span className="text-xs text-muted-foreground ml-2">vs {latestProgress?.plannedProgress.toFixed(1) || 0}% Planned</span>
+              </div>
+            </CardHeader>
+            <CardContent className="pt-6">
+              <div className="space-y-4">
+                <div className="h-4 w-full bg-gray-100 rounded-full overflow-hidden">
+                  <div 
+                    className={`h-full transition-all duration-1000 ${
+                      !latestProgress ? 'bg-gray-300' :
+                      latestProgress.actualProgress >= latestProgress.plannedProgress ? 'bg-emerald-500' : 'bg-amber-500'
+                    }`}
+                    style={{ width: `${latestProgress?.actualProgress || 0}%` }}
+                  />
+                </div>
+                <div className="flex justify-between text-sm">
+                  <div className="flex items-center gap-2">
+                    <div className="w-3 h-3 rounded-sm bg-emerald-500" />
+                    <span className="text-muted-foreground">Actual Progress</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="w-3 h-3 rounded-sm bg-blue-400 opacity-30" />
+                    <span className="text-muted-foreground">Planned Schedule</span>
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="border-accent/10">
+            <CardHeader className="pb-2 bg-accent/5">
+              <CardTitle className="text-base font-bold">Time Progress</CardTitle>
+            </CardHeader>
+            <CardContent className="pt-6">
+              <div className="text-center mb-4">
+                <div className="text-3xl font-bold text-accent">{remainingDays}</div>
+                <div className="text-xs uppercase tracking-wider font-semibold text-muted-foreground">Days Remaining</div>
+              </div>
+              <div className="space-y-2">
+                <div className="h-2 w-full bg-gray-100 rounded-full overflow-hidden">
+                  <div className="h-full bg-accent transition-all duration-1000" style={{ width: `${timeProgress}%` }} />
+                </div>
+                <div className="flex justify-between text-[10px] font-bold text-muted-foreground uppercase">
+                  <span>Day {daysElapsed}</span>
+                  <span>Total {totalDays} Days</span>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
