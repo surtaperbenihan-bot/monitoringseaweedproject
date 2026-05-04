@@ -1,15 +1,21 @@
-
 import { drizzle } from "drizzle-orm/node-postgres";
-import pg from "pg";
+import { Pool } from "pg";
 import * as schema from "@shared/schema";
 
-const { Pool } = pg;
+const databaseUrl = process.env.DATABASE_URL;
 
-if (!process.env.DATABASE_URL) {
-  throw new Error(
-    "DATABASE_URL must be set. Did you forget to provision a database?",
-  );
+if (!databaseUrl) {
+  throw new Error("DATABASE_URL is required. Point this to your Supabase Postgres connection string.");
 }
 
-export const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+// Supabase pooler requires SSL. Enable whenever URL points to Supabase
+// regardless of sslmode query param value (no-verify / require / etc.)
+const isSupabase = databaseUrl.includes("supabase.com");
+const pool = new Pool({
+  connectionString: databaseUrl,
+  ssl: (isSupabase || databaseUrl.includes("sslmode=require"))
+    ? { rejectUnauthorized: false }
+    : undefined,
+});
+
 export const db = drizzle(pool, { schema });

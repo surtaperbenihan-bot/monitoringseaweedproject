@@ -1,6 +1,6 @@
 
 import { z } from 'zod';
-import { insertProjectSchema, insertProgressLogSchema, projects, progressLogs } from './schema';
+import { insertProjectSchema, insertProgressLogSchema, insertWorkItemSchema, insertAddendumSchema, insertProjectEventSchema, projects, progressLogs, workItems, projectAddendums, projectEvents } from './schema';
 
 export const api = {
   projects: {
@@ -22,7 +22,12 @@ export const api = {
     create: {
       method: 'POST' as const,
       path: '/api/projects',
-      input: insertProjectSchema,
+      input: insertProjectSchema.extend({
+        workItems: z.array(z.object({
+          name: z.string(),
+          weight: z.number(),
+        })).optional(),
+      }),
       responses: {
         201: z.custom<typeof projects.$inferSelect>(),
         400: z.object({ message: z.string() }),
@@ -31,7 +36,15 @@ export const api = {
     update: {
       method: 'PUT' as const,
       path: '/api/projects/:id',
-      input: insertProjectSchema.partial(),
+      input: insertProjectSchema.partial().extend({
+        workItems: z.array(z.object({
+          id: z.number().optional(),
+          name: z.string(),
+          weight: z.number(),
+          startDate: z.string().optional(),
+          endDate: z.string().optional(),
+        })).optional(),
+      }),
       responses: {
         200: z.custom<typeof projects.$inferSelect>(),
         404: z.object({ message: z.string() }),
@@ -62,6 +75,93 @@ export const api = {
       responses: {
         201: z.custom<typeof progressLogs.$inferSelect>(),
         400: z.object({ message: z.string() }),
+      },
+    },
+    update: {
+      method: 'PUT' as const,
+      path: '/api/progress/:id',
+      input: insertProgressLogSchema.partial(),
+      responses: {
+        200: z.custom<typeof progressLogs.$inferSelect>(),
+        400: z.object({ message: z.string() }),
+      },
+    },
+    delete: {
+      method: 'DELETE' as const,
+      path: '/api/progress/:id',
+      responses: {
+        204: z.void(),
+        500: z.object({ message: z.string() }),
+      },
+    },
+  },
+  workItems: {
+    list: {
+      method: 'GET' as const,
+      path: '/api/projects/:id/work-items',
+      responses: {
+        200: z.array(z.object({
+          id: z.number(),
+          projectId: z.number(),
+          name: z.string(),
+          weight: z.number(),
+          startDate: z.string().nullable(),
+          endDate: z.string().nullable(),
+          currentProgress: z.number(),
+        })),
+      },
+    },
+    update: {
+      method: 'PATCH' as const,
+      path: '/api/work-items/:id',
+      input: z.object({
+        progress: z.number().min(0).max(100),
+        date: z.string().min(1).optional(),
+      }),
+      responses: {
+        200: z.custom<typeof workItems.$inferSelect>(),
+        404: z.object({ message: z.string() }),
+      },
+    },
+  },
+  addendums: {
+    list: {
+      method: 'GET' as const,
+      path: '/api/projects/:id/addendums',
+      responses: {
+        200: z.array(z.custom<typeof projectAddendums.$inferSelect>()),
+      },
+    },
+    create: {
+      method: 'POST' as const,
+      path: '/api/projects/:id/addendums',
+      input: insertAddendumSchema.omit({ projectId: true }),
+      responses: {
+        201: z.custom<typeof projectAddendums.$inferSelect>(),
+      },
+    },
+  },
+  events: {
+    list: {
+      method: 'GET' as const,
+      path: '/api/projects/:id/events',
+      responses: {
+        200: z.array(z.custom<typeof projectEvents.$inferSelect>()),
+      },
+    },
+    create: {
+      method: 'POST' as const,
+      path: '/api/projects/:id/events',
+      input: insertProjectEventSchema.omit({ projectId: true, createdAt: true }),
+      responses: {
+        201: z.custom<typeof projectEvents.$inferSelect>(),
+      },
+    },
+    delete: {
+      method: 'DELETE' as const,
+      path: '/api/events/:id',
+      responses: {
+        204: z.void(),
       },
     },
   },

@@ -1,5 +1,7 @@
 @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=Inter:wght@300;400;500;600&display=swap');
 @import 'leaflet/dist/leaflet.css';
+@import 'react-leaflet-cluster/dist/assets/MarkerCluster.css';
+@import 'react-leaflet-cluster/dist/assets/MarkerCluster.Default.css';
 
 @tailwind base;
 @tailwind components;
@@ -22,7 +24,8 @@
   --muted: 210 40% 96%;
   --muted-foreground: 215 16% 47%;
 
-  --accent: 151 65% 54%; /* Emerald for progress */
+  --accent: 151 65% 54%;
+  /* Emerald for progress */
   --accent-foreground: 145 80% 10%;
 
   --destructive: 0 84% 60%;
@@ -40,7 +43,12 @@
     font-family: var(--font-body);
   }
 
-  h1, h2, h3, h4, h5, h6 {
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
     font-family: var(--font-display);
     @apply font-bold tracking-tight text-foreground;
   }
@@ -50,7 +58,7 @@
   .glass-panel {
     @apply bg-white/80 backdrop-blur-md border border-white/20 shadow-xl;
   }
-  
+
   .text-gradient {
     @apply bg-clip-text text-transparent bg-gradient-to-r from-primary to-accent;
   }
@@ -60,6 +68,239 @@
 .leaflet-pane {
   z-index: 10 !important;
 }
-.leaflet-top, .leaflet-bottom {
+
+.leaflet-top,
+.leaflet-bottom {
   z-index: 20 !important;
 }
+
+/* Blinking animation for delayed status */
+@keyframes blink-delayed {
+
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7);
+  }
+
+  50% {
+    opacity: 0.7;
+    box-shadow: 0 0 8px 2px rgba(239, 68, 68, 0.5);
+  }
+}
+
+.animate-delayed-blink {
+  animation: blink-delayed 1.5s ease-in-out infinite;
+}
+
+/* EWS: Blinking animation for critical deviation */
+@keyframes blink-critical {
+
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.6);
+  }
+
+  50% {
+    opacity: 0.8;
+    box-shadow: 0 0 6px 2px rgba(239, 68, 68, 0.4);
+  }
+}
+
+.animate-critical-blink {
+  animation: blink-critical 1.8s ease-in-out infinite;
+}
+
+/* EWS: Blinking animation for overdue status */
+@keyframes blink-overdue {
+
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 rgba(249, 115, 22, 0.6);
+  }
+
+  50% {
+    opacity: 0.8;
+    box-shadow: 0 0 6px 2px rgba(249, 115, 22, 0.4);
+  }
+}
+
+.animate-overdue-blink {
+  animation: blink-overdue 2s ease-in-out infinite;
+}
+
+/* EWS: Gantt bar glow effects */
+.gantt-bar-critical-glow {
+  box-shadow: 0 0 8px 2px rgba(239, 68, 68, 0.4) !important;
+  animation: blink-critical 1.8s ease-in-out infinite;
+}
+
+.gantt-bar-overdue-glow {
+  box-shadow: 0 0 8px 2px rgba(249, 115, 22, 0.4) !important;
+  animation: blink-overdue 2s ease-in-out infinite;
+}
+
+/* Running text / Marquee animation */
+@keyframes marquee {
+  0% {
+    transform: translateX(0);
+  }
+
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-marquee {
+  display: inline-flex;
+  width: max-content;
+  animation: marquee 25s linear infinite;
+}
+
+.animate-marquee:hover {
+  animation-play-state: paused;
+}
+
+/* Custom Map Marker for Delayed Status */
+.custom-div-icon {
+  background: transparent;
+  border: none;
+}
+
+/* ======================================
+   MARKER CLUSTER STYLING
+   ====================================== */
+.marker-cluster {
+  background-clip: padding-box;
+  border-radius: 50%;
+}
+
+.marker-cluster div {
+  width: 32px;
+  height: 32px;
+  margin-left: 4px;
+  margin-top: 4px;
+  text-align: center;
+  border-radius: 50%;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+.marker-cluster span {
+  line-height: 1;
+}
+
+/* Small clusters (< 10 markers) */
+.marker-cluster-small {
+  background: rgba(59, 130, 246, 0.35);
+}
+
+.marker-cluster-small div {
+  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.45), 0 0 0 4px rgba(59, 130, 246, 0.2);
+}
+
+/* Medium clusters (10-99 markers) */
+.marker-cluster-medium {
+  background: rgba(234, 179, 8, 0.35);
+}
+
+.marker-cluster-medium div {
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  box-shadow: 0 2px 8px rgba(217, 119, 6, 0.45), 0 0 0 4px rgba(245, 158, 11, 0.2);
+}
+
+/* Large clusters (100+ markers) */
+.marker-cluster-large {
+  background: rgba(239, 68, 68, 0.35);
+}
+
+.marker-cluster-large div {
+  background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+  box-shadow: 0 2px 8px rgba(220, 38, 38, 0.45), 0 0 0 4px rgba(239, 68, 68, 0.2);
+}
+
+@keyframes clusterPulse {
+
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+
+  50% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+}
+
+/* Spiderfy lines */
+.leaflet-cluster-anim .leaflet-marker-icon,
+.leaflet-cluster-anim .leaflet-marker-shadow {
+  transition: transform 0.3s ease-out, opacity 0.3s ease-out;
+}
+
+/* Override default markercluster styles to prevent conflicts */
+.marker-cluster-small,
+.marker-cluster-medium,
+.marker-cluster-large {
+  border: none !important;
+  outline: none;
+}
+
+.marker-pin-delayed {
+  width: 30px;
+  height: 30px;
+  border-radius: 50% 50% 50% 0;
+  background: #ef4444;
+  /* red-500 */
+  position: absolute;
+  transform: rotate(-45deg);
+  left: 50%;
+  top: 50%;
+  margin: -15px 0 0 -15px;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.5);
+  animation: blink-delayed 1.5s ease-in-out infinite;
+}
+
+.marker-pin-delayed::after {
+  content: '';
+  width: 14px;
+  height: 14px;
+  margin: 8px 0 0 8px;
+  background: #fff;
+  position: absolute;
+  border-radius: 50%;
+}
+
+.marker-pin-delayed-pulse {
+  position: absolute;
+  width: 30px;
+  height: 30px;
+  left: 50%;
+  top: 50%;
+  margin: -15px 0 0 -15px;
+  background: rgba(239, 68, 68, 0.4);
+  border-radius: 50%;
+  z-index: -1;
+  animation: ping 1.5s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+@keyframes ping {
+
+  75%,
+  100% {
+    transform: scale(2);
+    opacity: 0;
+  }
+}
+
+/* Non-Kontraktual marker now uses inline Diamond icon style in MapComponent.tsx */

@@ -4,3 +4,21 @@ dist
 server/public
 vite.config.ts.*
 *.tar.gz
+stocksmart.db
+stocksmart.db-shm
+stocksmart.db-wal
+.env
+.env.local
+
+# Large media assets
+bg.png
+gambarlatar.png
+seaweed_bg.png
+monitoring.mp4
+
+# Temporary/debug files
+tmp_*
+tmpclaude-*
+
+# Platform-specific config
+.replit
