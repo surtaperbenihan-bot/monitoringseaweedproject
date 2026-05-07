@@ -90,46 +90,65 @@ Perintah ini akan membuat semua tabel (`projects`, `progress_logs`, `work_items`
 
 ## TAHAP 3 — Siapkan Nilai Environment Variables
 
-Aplikasi ini membutuhkan 4 environment variables. Siapkan nilainya terlebih dahulu sebelum deploy.
+Aplikasi ini tidak menyimpan password atau alamat database langsung di dalam kode demi keamanan. Anda harus menyiapkan 4 nilai (kunci) berikut untuk dimasukkan ke dashboard Render nanti.
 
-### 3.1 `DATABASE_URL`
+### 📋 Checklist Variabel
+| Nama Variabel | Kegunaan | Sumber / Cara Buat |
+|---------------|----------|-------------------|
+| `DATABASE_URL` | Alamat koneksi ke Supabase | Dashboard Supabase (Tahap 2.2) |
+| `ADMIN_USERNAME` | Nama user untuk login | Tentukan sendiri (contoh: `admin`) |
+| `ADMIN_PASSWORD_HASH` | Password terenkripsi | Generate via Node.js atau Online |
+| `JWT_SECRET` | Kunci keamanan sesi login | Generate via Node.js |
 
-Connection string Supabase dari Tahap 2.2.
+---
 
-### 3.2 `ADMIN_USERNAME`
+### 3.1 `DATABASE_URL` (Pondasi Data)
 
-Username untuk login ke aplikasi. Gunakan: `admin` (atau ganti sesuai keinginan).
+Pastikan Anda menggunakan connection string dari Supabase dengan format **Transaction Mode** (Port 6543) karena Render plan gratis sering memutus koneksi jika tidak dipooling.
 
-### 3.3 `ADMIN_PASSWORD_HASH` — Generate bcrypt hash
+*   **Format:** `postgresql://postgres.<ID-PROYEK>:<PASSWORD-DB>@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres?sslmode=no-verify`
+*   **Penting:** Jangan lupa ganti `<PASSWORD-DB>` dengan password yang Anda buat saat membuat proyek Supabase di Tahap 2.1.
 
-Password **tidak boleh** disimpan sebagai teks biasa. Harus dibuat bcrypt hash-nya terlebih dahulu.
+### 3.2 `ADMIN_USERNAME` (Nama Pengguna)
 
-Cara membuat hash bcrypt dari password Anda (misal password: `RahasiaSaya123`):
+Ini adalah username yang akan Anda ketik di halaman login.
+*   **Contoh:** `admin`, `superadmin`, atau nama Anda sendiri.
+*   **Aturan:** Hindari penggunaan spasi.
 
-**Opsi A — via Node.js di terminal:**
-```bash
-node -e "const b=require('bcryptjs'); b.hash('RahasiaSaya123', 10).then(h => console.log(h))"
-```
+### 3.3 `ADMIN_PASSWORD_HASH` (Kunci Rahasia)
 
-**Opsi B — via website online:**
-Buka [bcrypt.online](https://bcrypt.online/), masukkan password, set cost factor 10, klik Generate.
+Sistem keamanan kami **tidak menyimpan password asli**. Kami hanya menyimpan "sidik jari" digitalnya yang disebut **bcrypt hash**.
 
-Hasilnya berupa string panjang seperti:
-```
-$2b$10$q702eGYTFzFUg0bbM57Zv.EOKLNoNiUTLBZPVpC9rNI52.UvJKm/.
-```
+#### Cara Membuat Hash:
+1.  Tentukan password yang Anda inginkan (misal: `PadiSubur2024`).
+2.  Buka terminal/CMD di komputer Anda, lalu jalankan perintah ini:
+    ```bash
+    node -e "const b=require('bcryptjs'); b.hash('PASSWORD_ANDA_DI_SINI', 10).then(h => console.log(h))"
+    ```
+    *(Ganti `PASSWORD_ANDA_DI_SINI` dengan password pilihan Anda)*.
+3.  Hasilnya akan muncul seperti ini: `$2b$10$X7a...`. **Salin seluruh string ini.**
 
-> ⚠️ Simpan password aslinya di tempat aman. Setelah di-hash, Anda tidak bisa melihat password aslinya lagi dari hash.
+> [!TIP]
+> Hash yang valid selalu dimulai dengan `$2b$10$`. Jika hasilnya tidak diawali itu, ulangi langkahnya.
 
-### 3.4 `JWT_SECRET`
+### 3.4 `JWT_SECRET` (Pengaman Sesi)
 
-String acak panjang untuk menandatangani token JWT. Buat dengan perintah:
+Ini adalah string acak yang digunakan server untuk memastikan token login tidak dipalsukan.
 
+#### Cara Membuat Secret:
+Jalankan perintah ini di terminal Anda:
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
+Hasilnya akan berupa 64 karakter acak. Contoh: `7d9f...`. Salin dan simpan.
 
-Hasilnya contoh: `a3f8b2c9d1e4f7g0h5i2j8k1l6m3n9o4p7q0r2s5t8u1v4w7x0y3z6`
+---
+
+> [!IMPORTANT]
+> **Tips Penting:**
+> Saat memasukkan variabel ini di Render nanti:
+> 1. Pastikan **tidak ada spasi** di awal atau di akhir nilai yang Anda masukkan.
+> 2. Simpan nilai-nilai ini di Notepad sementara di komputer Anda agar mudah di-copy-paste saat di Tahap 4.2.
 
 ---
 
