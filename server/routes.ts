@@ -4,8 +4,9 @@ import type { Server } from "http";
 import { storage } from "./storage";
 import { api } from "@shared/routes";
 import { z } from "zod";
-import { insertProjectSchema, insertProgressLogSchema } from "@shared/schema";
+import { insertLocationSchema, insertProjectSchema, insertProgressLogSchema } from "@shared/schema";
 import { loginHandler, verifyHandler, verifyPasswordHandler, refreshHandler } from "./auth";
+import { aiChatHandler } from "./ai";
 
 export async function registerRoutes(
   httpServer: Server,
@@ -17,7 +18,60 @@ export async function registerRoutes(
   app.post("/api/auth/verify-password", verifyPasswordHandler);
   app.post("/api/auth/refresh", refreshHandler);
 
-  // Projects
+  // AI Voice Assistant route
+  app.post("/api/ai/chat", aiChatHandler);
+
+  // ============ LOCATIONS ============
+  app.get(api.locations.list.path, async (req, res) => {
+    const locations = await storage.getLocations();
+    res.json(locations);
+  });
+
+  app.get(api.locations.get.path, async (req, res) => {
+    const location = await storage.getLocation(Number(req.params.id));
+    if (!location) {
+      return res.status(404).json({ message: "Location not found" });
+    }
+    res.json(location);
+  });
+
+  app.post(api.locations.create.path, async (req, res) => {
+    try {
+      const input = api.locations.create.input.parse(req.body);
+      const location = await storage.createLocation(input);
+      res.status(201).json(location);
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        return res.status(400).json({ message: err.errors[0].message });
+      }
+      throw err;
+    }
+  });
+
+  app.put(api.locations.update.path, async (req, res) => {
+    try {
+      const input = api.locations.update.input.parse(req.body);
+      const location = await storage.updateLocation(Number(req.params.id), input);
+      if (!location) return res.status(404).json({ message: "Location not found" });
+      res.json(location);
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        return res.status(400).json({ message: err.errors[0].message });
+      }
+      throw err;
+    }
+  });
+
+  app.delete(api.locations.delete.path, async (req, res) => {
+    try {
+      await storage.deleteLocation(Number(req.params.id));
+      res.status(204).send();
+    } catch (err: any) {
+      return res.status(400).json({ message: err.message || "Cannot delete location" });
+    }
+  });
+
+  // ============ PROJECTS ============
   app.get(api.projects.list.path, async (req, res) => {
     const projects = await storage.getProjects();
     res.json(projects);
@@ -35,6 +89,17 @@ export async function registerRoutes(
     try {
       const input = api.projects.create.input.parse(req.body);
       const { workItems, ...projectData } = input;
+
+      // If locationId is provided, auto-fill coordinates from location master
+      if (projectData.locationId) {
+        const location = await storage.getLocation(projectData.locationId);
+        if (location) {
+          projectData.latitude = location.latitude;
+          projectData.longitude = location.longitude;
+          projectData.address = location.address || projectData.address;
+          projectData.geometry = location.geometry || projectData.geometry;
+        }
+      }
 
       const project = await storage.createProject(projectData);
 
@@ -60,6 +125,17 @@ export async function registerRoutes(
     try {
       const input = api.projects.update.input.parse(req.body);
       const { workItems: inputWorkItems, ...projectUpdates } = input;
+
+      // If locationId is being updated, auto-fill coordinates from location master
+      if (projectUpdates.locationId) {
+        const location = await storage.getLocation(projectUpdates.locationId);
+        if (location) {
+          projectUpdates.latitude = location.latitude;
+          projectUpdates.longitude = location.longitude;
+          projectUpdates.address = location.address || projectUpdates.address;
+          projectUpdates.geometry = location.geometry || projectUpdates.geometry;
+        }
+      }
 
       const project = await storage.updateProject(Number(req.params.id), projectUpdates);
 

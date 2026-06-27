@@ -1,8 +1,81 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, buildUrl } from "@shared/routes";
-import { type InsertProject, type InsertProgressLog } from "@shared/schema";
+import { type InsertLocation, type InsertProject, type InsertProgressLog } from "@shared/schema";
 import { authFetch } from "@/lib/queryClient";
 import { z } from "zod";
+
+// --- LOCATIONS ---
+
+export function useLocations() {
+  return useQuery({
+    queryKey: [api.locations.list.path],
+    queryFn: async () => {
+      const res = await authFetch(api.locations.list.path);
+      if (!res.ok) throw new Error("Failed to fetch locations");
+      return api.locations.list.responses[200].parse(await res.json());
+    },
+  });
+}
+
+export function useCreateLocation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (data: InsertLocation) => {
+      const res = await authFetch(api.locations.create.path, {
+        method: api.locations.create.method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      if (!res.ok) {
+        const error = await res.json();
+        throw new Error(error.message || "Failed to create location");
+      }
+      return api.locations.create.responses[201].parse(await res.json());
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [api.locations.list.path] });
+    },
+  });
+}
+
+export function useUpdateLocation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, data }: { id: number; data: Partial<InsertLocation> }) => {
+      const url = buildUrl(api.locations.update.path, { id });
+      const res = await authFetch(url, {
+        method: api.locations.update.method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      if (!res.ok) {
+        const error = await res.json();
+        throw new Error(error.message || "Failed to update location");
+      }
+      return api.locations.update.responses[200].parse(await res.json());
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [api.locations.list.path] });
+    },
+  });
+}
+
+export function useDeleteLocation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: number) => {
+      const url = buildUrl(api.locations.delete.path, { id });
+      const res = await authFetch(url, { method: api.locations.delete.method });
+      if (!res.ok) {
+        const error = await res.json();
+        throw new Error(error.message || "Failed to delete location");
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [api.locations.list.path] });
+    },
+  });
+}
 
 // --- PROJECTS ---
 

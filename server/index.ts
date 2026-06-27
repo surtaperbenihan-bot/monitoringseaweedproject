@@ -3,6 +3,18 @@ import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
 import { authMiddleware } from "./auth";
+import cors from "cors";
+import helmet from "helmet";
+import rateLimit from "express-rate-limit";
+
+// ── Validate required environment variables ──
+const requiredEnvVars = ["DATABASE_URL", "JWT_SECRET", "ADMIN_PASSWORD_HASH"];
+for (const envVar of requiredEnvVars) {
+  if (!process.env[envVar]) {
+    console.error(`❌ Missing required environment variable: ${envVar}`);
+    process.exit(1);
+  }
+}
 
 const app = express();
 const httpServer = createServer(app);
@@ -22,6 +34,23 @@ app.use(
 );
 
 app.use(express.urlencoded({ extended: false }));
+
+// ── Security middleware ──
+app.use(helmet({
+  contentSecurityPolicy: false,
+}));
+app.use(cors({
+  origin: process.env.CORS_ORIGIN || "*",
+  credentials: true,
+}));
+
+// Rate limit for auth endpoints (brute-force protection)
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 10, // max 10 attempts per window
+  message: { message: "Terlalu banyak percobaan. Silakan coba lagi nanti." },
+});
+app.use("/api/auth/login", authLimiter);
 
 export function log(message: string, source = "express") {
   const formattedTime = new Date().toLocaleTimeString("en-US", {
@@ -49,7 +78,8 @@ app.use((req, res, next) => {
     const duration = Date.now() - start;
     if (path.startsWith("/api")) {
       let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
-      if (capturedJsonResponse) {
+      // Only log response bodies in development to avoid leaking sensitive data
+      if (capturedJsonResponse && process.env.NODE_ENV !== "production") {
         logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
       }
 
@@ -97,4 +127,36 @@ app.use((req, res, next) => {
   httpServer.listen(port, "0.0.0.0", () => {
     log(`serving on port ${port}`);
   });
-})();
+})().catch((err) => {
+  console.error("💥 Fatal startup error:", err);
+  process.exit(1);
+});
+
+// ── Graceful shutdown ──
+process.on("SIGTERM", () => {
+  log("SIGTERM received. Shutting down gracefully...", "process");
+  httpServer.close(() => {
+    log("HTTP server closed.", "process");
+    process.exit(0);
+  });
+  setTimeout(() => {
+    log("Forced shutdown after timeout.", "process");
+    process.exit(1);
+  }, 10000);
+});
+
+process.on("SIGINT", () => {
+  log("SIGINT received. Shutting down...", "process");
+  httpServer.close(() => process.exit(0));
+});
+
+// ── Global error handlers ──
+process.on("uncaughtException", (err) => {
+  console.error("💥 Uncaught Exception:", err);
+  process.exit(1);
+});
+
+process.on("unhandledRejection", (reason) => {
+  console.error("💥 Unhandled Rejection:", reason);
+  process.exit(1);
+});

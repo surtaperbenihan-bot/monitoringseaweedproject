@@ -4,15 +4,16 @@ import MarkerClusterGroup from "react-leaflet-cluster";
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
 import { differenceInCalendarDays, startOfDay } from "date-fns";
-import { type Project } from "@shared/schema";
+import { type Project, type Location } from "@shared/schema";
 import { Link } from "wouter";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, MapPin } from "lucide-react";
 
-export type SymbologyField = "status" | "daysRemaining";
+export type SymbologyField = "status" | "daysRemaining" | "projectTheme";
 
 const SYMBOLOGY_FIELD_LABEL: Record<SymbologyField, string> = {
   status: "Status",
   daysRemaining: "Days Remaining",
+  projectTheme: "Tema Proyek",
 };
 
 const STATUS_COLOR_MAP: Record<string, string> = {
@@ -21,6 +22,7 @@ const STATUS_COLOR_MAP: Record<string, string> = {
   "In Progress": "#2563eb",
   Upcoming: "#64748b",
   Delayed: "#dc2626",
+  Postponed: "#ca8a04",
 };
 
 function normalizeStatus(status?: string | null): string {
@@ -46,10 +48,15 @@ function isUpcomingStatus(status?: string | null): boolean {
   return normalizeStatus(status) === "upcoming";
 }
 
+function isPostponedStatus(status?: string | null): boolean {
+  return normalizeStatus(status) === "postponed";
+}
+
 function getStatusBadgeClass(status?: string | null): string {
   if (isDoneStatus(status)) return "bg-green-100 text-green-700";
   if (isDelayedStatus(status)) return "animate-delayed-blink bg-red-100 text-red-700";
   if (isUpcomingStatus(status)) return "bg-slate-100 text-slate-700";
+  if (isPostponedStatus(status)) return "bg-yellow-100 text-yellow-700";
   return "bg-blue-100 text-blue-700";
 }
 
@@ -140,6 +147,49 @@ function getColorMarkerIcon(color: string): L.DivIcon {
   return icon;
 }
 
+/**
+ * Create a location marker icon that shows the project count badge.
+ */
+const locationIconCache = new Map<string, L.DivIcon>();
+
+function getLocationMarkerIcon(color: string, projectCount: number): L.DivIcon {
+  const normalizedColor = normalizeHexColor(color);
+  const cacheKey = `${normalizedColor}-${projectCount}`;
+  const cached = locationIconCache.get(cacheKey);
+  if (cached) return cached;
+
+  const brightColor = brightenColor(normalizedColor, 24);
+  const icon = L.divIcon({
+    className: "custom-div-icon",
+    html: `
+      <svg width="36" height="56" viewBox="0 0 36 56" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="locPinGrad-${normalizedColor.slice(1)}" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" style="stop-color:${brightColor};stop-opacity:1" />
+            <stop offset="100%" style="stop-color:${normalizedColor};stop-opacity:1" />
+          </linearGradient>
+          <filter id="locPinShadow">
+            <feDropShadow dx="0" dy="2" stdDeviation="3" flood-opacity="0.35"/>
+          </filter>
+        </defs>
+        <path d="M18 2 C10 2, 4 11, 4 22 C4 31, 10 39, 18 54 C26 39, 32 31, 32 22 C32 11, 26 2, 18 2 Z"
+              fill="url(#locPinGrad-${normalizedColor.slice(1)})"
+              stroke="white"
+              stroke-width="2.5"
+              filter="url(#locPinShadow)"/>
+        <circle cx="18" cy="21" r="10" fill="white" opacity="0.95"/>
+        <text x="18" y="25" text-anchor="middle" font-size="12" font-weight="bold" fill="${normalizedColor}" font-family="system-ui, sans-serif">${projectCount}</text>
+      </svg>
+    `,
+    iconSize: [36, 56],
+    iconAnchor: [18, 54],
+    popupAnchor: [0, -54],
+  });
+
+  locationIconCache.set(cacheKey, icon);
+  return icon;
+}
+
 function parseIsoDate(dateValue?: string | null): Date | null {
   if (!dateValue || !dateValue.trim()) return null;
   const parsed = new Date(`${dateValue}T00:00:00`);
@@ -165,6 +215,31 @@ function getDaysLevel(daysRemaining: number): number {
 function getDaysLevelColor(level: number): string {
   if (level <= 0) return DAYS_LEVEL_COLOR_BY_LEVEL[1];
   return DAYS_LEVEL_COLOR_BY_LEVEL[level] || DAYS_LEVEL_COLOR_BY_LEVEL[5];
+}
+
+// Curated palette for project themes — visually distinct and vibrant
+const THEME_COLORS = [
+  "#e11d48", // rose-600
+  "#7c3aed", // violet-600
+  "#0891b2", // cyan-600
+  "#059669", // emerald-600
+  "#d97706", // amber-600
+  "#2563eb", // blue-600
+  "#c026d3", // fuchsia-600
+  "#0d9488", // teal-600
+  "#ea580c", // orange-600
+  "#4f46e5", // indigo-600
+  "#65a30d", // lime-600
+  "#db2777", // pink-600
+];
+
+function getThemeColor(theme: string): string {
+  // Simple hash to pick a consistent color from palette
+  let hash = 0;
+  for (let i = 0; i < theme.length; i++) {
+    hash = ((hash << 5) - hash + theme.charCodeAt(i)) | 0;
+  }
+  return THEME_COLORS[Math.abs(hash) % THEME_COLORS.length];
 }
 
 function normalizeCategory(project: Pick<Project, "category">): string {
@@ -193,21 +268,47 @@ function getProjectSymbolInfo(
           ? "#16a34a"
           : isDelayedStatus(statusRaw)
             ? "#dc2626"
-            : isInProgressStatus(statusRaw)
-              ? "#2563eb"
-              : isUpcomingStatus(statusRaw)
-                ? "#64748b"
-                : "#64748b"),
+            : isPostponedStatus(statusRaw)
+              ? "#ca8a04"
+              : isInProgressStatus(statusRaw)
+                ? "#2563eb"
+                : isUpcomingStatus(statusRaw)
+                  ? "#64748b"
+                  : "#64748b"),
       sort: isDelayedStatus(statusRaw)
         ? 1
-        : isUpcomingStatus(statusRaw)
+        : isPostponedStatus(statusRaw)
           ? 2
-          : isInProgressStatus(statusRaw)
+          : isUpcomingStatus(statusRaw)
             ? 3
-            : isDoneStatus(statusRaw)
+            : isInProgressStatus(statusRaw)
               ? 4
-              : 5,
+              : isDoneStatus(statusRaw)
+                ? 5
+                : 6,
       valueText: displayStatus,
+    };
+  }
+
+  if (field === "projectTheme") {
+    const theme = project.projectTheme?.trim() || "";
+    if (!theme) {
+      return {
+        key: "theme-none",
+        label: "Tanpa Tema",
+        color: "#94a3b8",
+        sort: 999,
+        valueText: "Tanpa Tema",
+      };
+    }
+    // Deterministic color from theme name via simple hash
+    const themeColor = getThemeColor(theme);
+    return {
+      key: `theme-${theme.toLowerCase().replace(/\s+/g, "-")}`,
+      label: theme,
+      color: themeColor,
+      sort: 0,
+      valueText: theme,
     };
   }
 
@@ -258,51 +359,73 @@ function getProjectMarkerIcon(
 }
 
 /**
- * Compute jittered coordinates for markers that share the exact same lat/lng.
- * Identical positions get a tiny spiraling offset so each marker is individually
- * clickable. The offset is deterministic (based on index among duplicates) so
- * the map doesn't jump on re-renders.
+ * Status priority for determining the "most critical" project at a location.
+ * Lower number = more critical.
  */
-function computeJitteredPositions(
-  projects: Project[]
-): Map<number, [number, number]> {
-  // Group projects by rounded coordinate key
-  const JITTER_STEP = 0.0003; // ~33m per step, invisible at normal zoom
-  const grouped = new Map<string, number[]>();
+function getStatusPriority(status?: string | null): number {
+  if (isDelayedStatus(status)) return 1;
+  if (isInProgressStatus(status)) return 3;
+  if (isPostponedStatus(status)) return 4;
+  if (isUpcomingStatus(status)) return 5;
+  if (isDoneStatus(status)) return 6;
+  return 2; // unknown statuses are treated as potentially critical
+}
 
-  projects.forEach((p) => {
-    if (p.latitude == null || p.longitude == null) return;
-    const key = `${p.latitude.toFixed(6)},${p.longitude.toFixed(6)}`;
-    if (!grouped.has(key)) grouped.set(key, []);
-    grouped.get(key)!.push(p.id);
+/**
+ * Get the most critical project in a group (lowest priority number).
+ */
+function getMostCriticalProject(projects: Project[]): Project | null {
+  if (projects.length === 0) return null;
+  return projects.reduce((most, current) => {
+    const mostPriority = getStatusPriority(most.status);
+    const currentPriority = getStatusPriority(current.status);
+    return currentPriority < mostPriority ? current : most;
   });
+}
 
-  const result = new Map<number, [number, number]>();
+/**
+ * Group projects by their locationId.
+ * Returns location groups (projects with a locationId) and orphan projects (no locationId).
+ */
+type LocationGroup = {
+  location: Location;
+  projects: Project[];
+};
 
-  projects.forEach((p) => {
-    if (p.latitude == null || p.longitude == null) return;
-    const key = `${p.latitude.toFixed(6)},${p.longitude.toFixed(6)}`;
-    const ids = grouped.get(key)!;
+function groupProjectsByLocation(
+  projects: Project[],
+  locations: Location[]
+): { groups: LocationGroup[]; orphans: Project[] } {
+  const locationMap = new Map<number, Location>();
+  locations.forEach((loc) => locationMap.set(loc.id, loc));
 
-    if (ids.length === 1) {
-      // Unique coordinate — no jitter needed
-      result.set(p.id, [p.latitude, p.longitude]);
+  const groupMap = new Map<number, Project[]>();
+  const orphans: Project[] = [];
+
+  projects.forEach((project) => {
+    if (project.locationId && locationMap.has(project.locationId)) {
+      if (!groupMap.has(project.locationId)) {
+        groupMap.set(project.locationId, []);
+      }
+      groupMap.get(project.locationId)!.push(project);
     } else {
-      // Spread duplicates in a small circle
-      const idx = ids.indexOf(p.id);
-      const angle = (idx / ids.length) * 2 * Math.PI;
-      const offsetLat = JITTER_STEP * Math.sin(angle);
-      const offsetLng = JITTER_STEP * Math.cos(angle);
-      result.set(p.id, [p.latitude + offsetLat, p.longitude + offsetLng]);
+      orphans.push(project);
     }
   });
 
-  return result;
+  const groups: LocationGroup[] = [];
+  groupMap.forEach((projectList, locationId) => {
+    const location = locationMap.get(locationId)!;
+    groups.push({ location, projects: projectList });
+  });
+
+  return { groups, orphans };
 }
 
 
 interface MapComponentProps {
   projects: Project[];
+  locations?: Location[];
   className?: string;
   center?: [number, number];
   zoom?: number;
@@ -321,6 +444,7 @@ function MapInstanceBridge({ onReady }: { onReady: (map: L.Map) => void }) {
 
 export default function MapComponent({
   projects,
+  locations: locationsList,
   className = "h-[400px] w-full rounded-2xl overflow-hidden shadow-lg",
   center = [-4.0, 115.0],
   zoom = 5,
@@ -334,10 +458,13 @@ export default function MapComponent({
 
   const today = useMemo(() => startOfDay(new Date()), []);
 
-  // Compute jittered positions once per projects list so overlapping markers
-  // are individually clickable and stable across re-renders.
-  const jitteredPositions = useMemo(() => computeJitteredPositions(projects), [projects]);
-
+  // Group projects by location (only in non-minimal mode)
+  const { groups: locationGroups, orphans: orphanProjects } = useMemo(() => {
+    if (minimal || !locationsList) {
+      return { groups: [], orphans: projects };
+    }
+    return groupProjectsByLocation(projects, locationsList);
+  }, [projects, locationsList, minimal]);
 
   useEffect(() => {
     if (selectedProjectId === null) return;
@@ -412,6 +539,21 @@ export default function MapComponent({
     }).format(value);
   };
 
+  /**
+   * Get the marker icon for a location group based on the most critical project.
+   */
+  function getLocationGroupIcon(group: LocationGroup): L.DivIcon {
+    const criticalProject = getMostCriticalProject(group.projects);
+    if (!criticalProject) return getLocationMarkerIcon("#64748b", group.projects.length);
+
+    // If there's a delayed project, use the blink icon
+    const hasDelayed = group.projects.some((p) => isDelayedStatus(p.status));
+    if (hasDelayed) return delayedBlinkIcon;
+
+    const symbol = symbolByProjectId.get(criticalProject.id) || getProjectSymbolInfo(criticalProject, symbologyField, today);
+    return getLocationMarkerIcon(symbol.color, group.projects.length);
+  }
+
   return (
     <div className={`relative ${className}`}>
       <MapContainer
@@ -437,11 +579,6 @@ export default function MapComponent({
           spiderfyDistanceMultiplier={2}
           showCoverageOnHover={false}
           zoomToBoundsOnClick={true}
-          onClick={(e: any) => { // Adding onClick just in case it works in this version, purely optional fallback
-            if (mapInstance && mapInstance.getZoom() < 14 && e.layer && typeof e.layer.getLatLng === 'function') {
-               mapInstance.flyTo(e.layer.getLatLng(), 15, { animate: true, duration: 1.0 });
-            }
-          }}
           iconCreateFunction={(cluster: any) => {
             const count = cluster.getChildCount();
             let sizeClass = "marker-cluster-small";
@@ -454,21 +591,128 @@ export default function MapComponent({
             });
           }}
         >
-          {projects.map((project) => {
+          {/* Location-based markers (grouped) */}
+          {locationGroups.map((group) => {
+            const { location, projects: groupProjects } = group;
+            const criticalProject = getMostCriticalProject(groupProjects);
+
+            return (
+              <Marker
+                key={`loc-${location.id}`}
+                position={[location.latitude, location.longitude]}
+                icon={getLocationGroupIcon(group) as any}
+                eventHandlers={{
+                  click: () => {
+                    if (criticalProject) setSelectedProjectId(criticalProject.id);
+                    if (mapInstance) {
+                      mapInstance.flyTo(
+                        [location.latitude, location.longitude],
+                        Math.max(mapInstance.getZoom(), 14),
+                        { animate: true, duration: 0.8 }
+                      );
+                    }
+                  },
+                  mouseover: () => {
+                    if (criticalProject) setHoveredProjectId(criticalProject.id);
+                  },
+                  mouseout: () => {
+                    if (criticalProject) {
+                      setHoveredProjectId((current) =>
+                        current === criticalProject.id ? null : current
+                      );
+                    }
+                  },
+                }}
+              >
+                {/* @ts-ignore */}
+                <Popup className="font-sans" maxWidth={340} minWidth={280}>
+                  <div className="p-1 min-w-[260px]">
+                    {/* Location header */}
+                    <div className="mb-2 flex items-center gap-2 pb-2 border-b border-slate-100">
+                      <div className="flex items-center justify-center w-7 h-7 rounded-full bg-emerald-100 flex-shrink-0">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#059669" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
+                          <circle cx="12" cy="10" r="3"/>
+                        </svg>
+                      </div>
+                      <div>
+                        <h3 className="text-base font-bold text-slate-800 leading-tight">{location.name}</h3>
+                        {location.address && (
+                          <p className="text-[11px] text-slate-500 mt-0.5">{location.address}</p>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Project count */}
+                    <div className="mb-2 text-[11px] font-medium text-slate-500 uppercase tracking-wide">
+                      {groupProjects.length} Proyek di lokasi ini
+                    </div>
+
+                    {/* Project list */}
+                    <div className="space-y-1.5 max-h-[200px] overflow-y-auto pr-1">
+                      {groupProjects.map((project) => {
+                        const symbol = symbolByProjectId.get(project.id) || getProjectSymbolInfo(project, symbologyField, today);
+                        const isKontraktual = normalizeCategory(project) === "kontraktual";
+
+                        return (
+                          <div
+                            key={project.id}
+                            className="rounded-lg border border-slate-100 bg-slate-50/50 p-2 hover:bg-slate-100/80 transition-colors"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0 flex-1">
+                                <p className="text-sm font-semibold text-slate-800 truncate">{project.name}</p>
+                                <div className="mt-1 flex flex-wrap items-center gap-1">
+                                  <span
+                                    className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
+                                      isKontraktual ? "bg-blue-100 text-blue-600" : "bg-orange-100 text-orange-600"
+                                    }`}
+                                  >
+                                    {isKontraktual ? "KONTRAK" : "NON-K"}
+                                  </span>
+                                  <span
+                                    className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${getStatusBadgeClass(project.status)}`}
+                                  >
+                                    {project.status}
+                                  </span>
+                                </div>
+                              </div>
+                              <Link href={`/projects/${project.id}`} className="flex-shrink-0">
+                                <button
+                                  className={`flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold text-white transition-colors ${
+                                    isKontraktual ? "bg-primary hover:bg-primary/90" : "bg-orange-500 hover:bg-orange-600"
+                                  }`}
+                                >
+                                  Detail
+                                  <ArrowRight className="h-3 w-3" />
+                                </button>
+                              </Link>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </Popup>
+              </Marker>
+            );
+          })}
+
+          {/* Orphan project markers (no location assigned) — individual markers */}
+          {orphanProjects.map((project) => {
             const symbol = symbolByProjectId.get(project.id) || getProjectSymbolInfo(project, symbologyField, today);
             const isKontraktual = normalizeCategory(project) === "kontraktual";
-            const position = jitteredPositions.get(project.id) ?? [project.latitude, project.longitude];
 
             return (
               <Marker
                 key={project.id}
-                position={position as [number, number]}
+                position={[project.latitude, project.longitude]}
                 icon={getProjectMarkerIcon(project, symbol, symbologyField) as any}
                 eventHandlers={{
                   click: () => {
                     setSelectedProjectId(project.id);
                     if (mapInstance) {
-                      mapInstance.flyTo(position as [number, number], Math.max(mapInstance.getZoom(), 14), {
+                      mapInstance.flyTo([project.latitude, project.longitude], Math.max(mapInstance.getZoom(), 14), {
                         animate: true,
                         duration: 0.8,
                       });
@@ -482,6 +726,13 @@ export default function MapComponent({
                 <Popup className="font-sans">
                   <div className="p-1 min-w-[200px]">
                     <h3 className="mb-1 text-lg font-bold text-primary">{project.name}</h3>
+                    <div className="mb-1.5 flex items-center gap-1 text-[11px] text-slate-500 bg-slate-50 rounded px-1.5 py-0.5">
+                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
+                        <circle cx="12" cy="10" r="3"/>
+                      </svg>
+                      Tanpa lokasi master
+                    </div>
                     <div className="mb-3 flex items-center justify-between">
                       <div className="flex items-center gap-1">
                         <span
@@ -671,6 +922,7 @@ export default function MapComponent({
             >
               <option value="status">Status</option>
               <option value="daysRemaining">Days Remaining</option>
+              <option value="projectTheme">Tema Proyek</option>
             </select>
           </div>
         </>

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, useEffect } from "react";
 import { type WorkItem } from "@shared/schema";
 import { format, differenceInCalendarDays, parseISO, startOfDay, startOfWeek, addDays, subDays } from "date-fns";
 import { toPng } from "html-to-image";
@@ -148,6 +148,17 @@ export default function GanttChart({ workItems, projectStartDate, projectEndDate
             console.error('Export failed:', err);
         }
     };
+
+    useEffect(() => {
+        const handleVoiceAction = (e: any) => {
+            if (e.detail === "EXPORT_TIMELINE" && validItems.length > 0) {
+                handleExportPng();
+            }
+        };
+
+        window.addEventListener("voice-action", handleVoiceAction);
+        return () => window.removeEventListener("voice-action", handleVoiceAction);
+    }, [validItems.length]);
 
     if (validItems.length === 0) {
         return (

@@ -11,6 +11,7 @@ import LoginPage from "@/pages/LoginPage";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { useIdleTimeout } from "@/hooks/useIdleTimeout";
 import { Loader2 } from "lucide-react";
+import VoiceAssistant from "@/components/VoiceAssistant";
 
 function ProtectedRoute({ component: Component }: { component: React.ComponentType<any> }) {
   const { isAuthenticated } = useAuth();
@@ -44,15 +45,18 @@ function Router() {
   }
 
   return (
-    <Switch>
-      <Route path="/login">
-        <Redirect to="/" />
-      </Route>
-      <Route path="/" component={Home} />
-      <Route path="/projects/:id" component={ProjectDetail} />
+    <>
+      <Switch>
+        <Route path="/login">
+          <Redirect to="/" />
+        </Route>
+        <Route path="/" component={Home} />
+        <Route path="/projects/:id" component={ProjectDetail} />
 
-      <Route component={NotFound} />
-    </Switch>
+        <Route component={NotFound} />
+      </Switch>
+      <VoiceAssistant />
+    </>
   );
 }
 

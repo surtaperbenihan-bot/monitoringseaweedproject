@@ -20,7 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { type Project } from "@shared/schema";
-import { useProjectProgress, useProjects } from "@/hooks/use-projects";
+import { useProjectProgress, useProjects, useLocations } from "@/hooks/use-projects";
 import { computeEWSStatus, getEWSBadgeInfo, getDeviationValue, type EWSStatus } from "@/lib/ews";
 import MapComponent from "@/components/MapComponent";
 import Navigation from "@/components/Navigation";
@@ -44,7 +44,8 @@ type FilterFieldKey =
   | "vendorName"
   | "contractNumber"
   | "startDate"
-  | "endDate";
+  | "endDate"
+  | "projectTheme";
 
 type FilterLogic = "AND" | "OR";
 type ConditionOperator = "equals" | "contains" | "is_empty" | "on_or_after" | "on_or_before" | "between";
@@ -65,12 +66,13 @@ const FILTER_FIELD_LABEL: Record<FilterFieldKey, string> = {
   contractNumber: "No. Kontrak",
   startDate: "Tanggal Mulai",
   endDate: "Tanggal Berakhir",
+  projectTheme: "Tema Proyek",
 };
 
 const FILTER_FIELDS_BY_CATEGORY: Record<CategoryFilter, FilterFieldKey[]> = {
-  all: ["projectName", "status", "vendorName", "contractNumber", "startDate", "endDate"],
-  kontraktual: ["projectName", "status", "vendorName", "contractNumber", "startDate", "endDate"],
-  "non-kontraktual": ["projectName", "status", "startDate", "endDate"],
+  all: ["projectName", "status", "vendorName", "contractNumber", "startDate", "endDate", "projectTheme"],
+  kontraktual: ["projectName", "status", "vendorName", "contractNumber", "startDate", "endDate", "projectTheme"],
+  "non-kontraktual": ["projectName", "status", "startDate", "endDate", "projectTheme"],
 };
 
 const OPERATOR_LABEL: Record<ConditionOperator, string> = {
@@ -97,7 +99,7 @@ const FIELD_CONFIG: Record<
   status: {
     type: "enum",
     operators: ["equals", "is_empty"],
-    options: ["Upcoming", "In Progress", "Done", "Delayed", "Completed"],
+    options: ["Upcoming", "In Progress", "Done", "Delayed", "Postponed", "Completed"],
   },
   vendorName: {
     type: "text",
@@ -114,6 +116,11 @@ const FIELD_CONFIG: Record<
   endDate: {
     type: "date",
     operators: ["equals", "on_or_after", "on_or_before", "between", "is_empty"],
+  },
+  projectTheme: {
+    type: "enum",
+    operators: ["equals", "is_empty"],
+    // Options will be dynamically populated from projects
   },
 };
 
@@ -150,10 +157,15 @@ function isUpcomingStatus(status?: string | null): boolean {
   return normalizeStatus(status) === "upcoming";
 }
 
+function isPostponedStatus(status?: string | null): boolean {
+  return normalizeStatus(status) === "postponed";
+}
+
 function getStatusBadgeClass(status?: string | null): string {
   if (isDoneStatus(status)) return "bg-green-100 text-green-700";
   if (isDelayedStatus(status)) return "animate-delayed-blink bg-red-100 text-red-700";
   if (isUpcomingStatus(status)) return "bg-slate-100 text-slate-700";
+  if (isPostponedStatus(status)) return "bg-yellow-100 text-yellow-700";
   return "bg-blue-100 text-blue-700";
 }
 
@@ -163,6 +175,7 @@ function getProjectFieldValue(project: Project, field: FilterFieldKey): string {
   if (field === "vendorName") return project.vendorName?.trim() || "";
   if (field === "contractNumber") return project.contractNumber?.trim() || "";
   if (field === "startDate") return project.startDate?.trim() || "";
+  if (field === "projectTheme") return project.projectTheme?.trim() || "";
   return project.endDate?.trim() || "";
 }
 
@@ -255,7 +268,9 @@ function EWSSummaryBadges({ projects }: { projects: Project[] }) {
     .filter(([id]) => projectIds.has(Number(id)))
     .map(([, s]) => s);
 
+  const kontrakHabisCount = activeStatuses.filter(s => s === 'kontrak_habis').length;
   const kritisCount = activeStatuses.filter(s => s === 'kritis').length;
+  const kontrakSegeraCount = activeStatuses.filter(s => s === 'kontrak_segera').length;
   const waspadaCount = activeStatuses.filter(s => s === 'waspada').length;
   const overdueCount = activeStatuses.filter(s => s === 'overdue').length;
 
@@ -264,9 +279,19 @@ function EWSSummaryBadges({ projects }: { projects: Project[] }) {
       {projects.map(p => (
         <EWSReporter key={p.id} project={p} onStatus={reportStatus} />
       ))}
+      {kontrakHabisCount > 0 && (
+        <span className="rounded-full bg-red-200 px-2 py-1 text-xs font-medium text-red-900 animate-critical-blink">
+          {kontrakHabisCount} Kontrak Habis
+        </span>
+      )}
       {kritisCount > 0 && (
         <span className="rounded-full bg-red-100 px-2 py-1 text-xs font-medium text-red-700 animate-critical-blink">
           {kritisCount} Kritis
+        </span>
+      )}
+      {kontrakSegeraCount > 0 && (
+        <span className="rounded-full bg-orange-100 px-2 py-1 text-xs font-medium text-orange-800">
+          {kontrakSegeraCount} Kontrak Segera Habis
         </span>
       )}
       {waspadaCount > 0 && (
@@ -339,22 +364,28 @@ function ProjectProgressItem({ project }: { project: Project }) {
   return (
     <span
       className={`inline-flex items-center gap-2 rounded-full px-4 py-1 text-sm font-medium ${
-        ewsStatus === 'kritis'
-          ? "bg-red-50 text-red-700 ring-1 ring-red-200"
-          : ewsStatus === 'overdue'
-            ? "bg-orange-50 text-orange-700 ring-1 ring-orange-200"
-            : isDelayed
-              ? "bg-red-100 text-red-700"
-              : isKontraktual
-                ? "bg-white/80 text-gray-700"
-                : "bg-purple-100 text-purple-700"
+        ewsStatus === 'kontrak_habis'
+          ? "bg-red-100 text-red-800 ring-1 ring-red-300"
+          : ewsStatus === 'kritis'
+            ? "bg-red-50 text-red-700 ring-1 ring-red-200"
+            : ewsStatus === 'kontrak_segera'
+              ? "bg-orange-50 text-orange-700 ring-1 ring-orange-200"
+              : ewsStatus === 'overdue'
+                ? "bg-orange-50 text-orange-700 ring-1 ring-orange-200"
+                : isDelayed
+                  ? "bg-red-100 text-red-700"
+                  : isKontraktual
+                    ? "bg-white/80 text-gray-700"
+                    : "bg-purple-100 text-purple-700"
       }`}
     >
-      {(isDelayed || ewsStatus === 'kritis' || ewsStatus === 'overdue') && <AlertTriangle className="h-3 w-3" />}
+      {(isDelayed || ewsStatus === 'kritis' || ewsStatus === 'overdue' || ewsStatus === 'kontrak_habis') && <AlertTriangle className="h-3 w-3" />}
       <span className="font-semibold">{project.name}:</span>
       {isKontraktual ? (
         <span className={`font-medium ${
-          ewsStatus === 'kritis' ? "text-red-600"
+          ewsStatus === 'kontrak_habis' ? "text-red-700"
+          : ewsStatus === 'kritis' ? "text-red-600"
+          : ewsStatus === 'kontrak_segera' ? "text-orange-600"
           : ewsStatus === 'waspada' ? "text-amber-600"
           : isDelayed ? "text-red-600" : "text-primary"
         }`}>
@@ -377,10 +408,42 @@ function ProjectProgressItem({ project }: { project: Project }) {
 
 export default function Home() {
   const { data: projects = [], isLoading, error } = useProjects();
-  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
-  const [logicOperator, setLogicOperator] = useState<FilterLogic>("AND");
-  const [conditions, setConditions] = useState<FilterCondition[]>([]);
-  const [isFilterExpanded, setIsFilterExpanded] = useState(false);
+  const { data: allLocations } = useLocations();
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>(() => {
+    const saved = sessionStorage.getItem("homeState_categoryFilter");
+    return (saved as CategoryFilter) || "all";
+  });
+  const [logicOperator, setLogicOperator] = useState<FilterLogic>(() => {
+    const saved = sessionStorage.getItem("homeState_logicOperator");
+    return (saved as FilterLogic) || "AND";
+  });
+  const [conditions, setConditions] = useState<FilterCondition[]>(() => {
+    const saved = sessionStorage.getItem("homeState_conditions");
+    try { return saved ? JSON.parse(saved) : []; } catch { return []; }
+  });
+  const [isFilterExpanded, setIsFilterExpanded] = useState(() => {
+    const saved = sessionStorage.getItem("homeState_isFilterExpanded");
+    return saved === "true";
+  });
+  const [selectedThemes, setSelectedThemes] = useState<Set<string>>(() => {
+    const saved = sessionStorage.getItem("homeState_selectedThemes");
+    try { return saved ? new Set<string>(JSON.parse(saved)) : new Set<string>(); } catch { return new Set<string>(); }
+  });
+  const [isThemeDropdownOpen, setIsThemeDropdownOpen] = useState(false);
+  const [selectedLocations, setSelectedLocations] = useState<Set<number>>(() => {
+    const saved = sessionStorage.getItem("homeState_selectedLocations");
+    try { return saved ? new Set<number>(JSON.parse(saved)) : new Set<number>(); } catch { return new Set<number>(); }
+  });
+  const [isLocationDropdownOpen, setIsLocationDropdownOpen] = useState(false);
+
+  useEffect(() => {
+    sessionStorage.setItem("homeState_categoryFilter", categoryFilter);
+    sessionStorage.setItem("homeState_logicOperator", logicOperator);
+    sessionStorage.setItem("homeState_conditions", JSON.stringify(conditions));
+    sessionStorage.setItem("homeState_isFilterExpanded", String(isFilterExpanded));
+    sessionStorage.setItem("homeState_selectedThemes", JSON.stringify(Array.from(selectedThemes)));
+    sessionStorage.setItem("homeState_selectedLocations", JSON.stringify(Array.from(selectedLocations)));
+  }, [categoryFilter, logicOperator, conditions, isFilterExpanded, selectedThemes, selectedLocations]);
   const [selectedProjectIds, setSelectedProjectIds] = useState<Set<number>>(new Set());
   const [projectSearchQuery, setProjectSearchQuery] = useState("");
   const [isProjectDropdownOpen, setIsProjectDropdownOpen] = useState(false);
@@ -424,6 +487,56 @@ export default function Home() {
     );
   }, [availableFieldOptions]);
 
+  // Listen for voice-filter commands from VoiceAssistant
+  useEffect(() => {
+    const handleVoiceFilter = (e: Event) => {
+      const customEvent = e as CustomEvent;
+      const payload = customEvent.detail;
+      
+      if (!payload) return;
+
+      // Apply category filter
+      if (payload.category === "kontraktual" || payload.category === "non-kontraktual" || payload.category === "all") {
+        setCategoryFilter(payload.category);
+      }
+
+      // Apply search keyword
+      if (typeof payload.search === "string") {
+        setProjectSearchQuery(payload.search);
+        // Automatically open the dropdown if there's a search term, unless it's empty
+        if (payload.search.trim()) {
+          setIsProjectDropdownOpen(true);
+        } else {
+          setIsProjectDropdownOpen(false);
+        }
+      }
+
+      // Apply status filter via Advanced conditions if status is provided
+      if (typeof payload.status === "string") {
+        if (payload.status) {
+          // Clear existing conditions and add the new status condition
+          setConditions([
+            {
+              id: `voice-${Date.now()}`,
+              field: "status",
+              operator: "equals",
+              value: payload.status,
+              valueTo: "",
+            }
+          ]);
+          setIsFilterExpanded(true);
+        } else {
+          // If status is specifically an empty string, we should clear conditions to simulate "reset"
+          setConditions([]);
+          setIsFilterExpanded(false);
+        }
+      }
+    };
+
+    window.addEventListener("voice-filter", handleVoiceFilter);
+    return () => window.removeEventListener("voice-filter", handleVoiceFilter);
+  }, []);
+
   const readyConditions = useMemo(
     () => conditions.filter((condition) => isConditionReady(condition)),
     [conditions],
@@ -445,10 +558,30 @@ export default function Home() {
       });
     }
 
-    return result;
-  }, [projectsAfterCategory, readyConditions, logicOperator, selectedProjectIds]);
+    // Apply theme selection filter
+    if (selectedThemes.size > 0) {
+      result = result.filter((project) => project.projectTheme && selectedThemes.has(project.projectTheme.trim()));
+    }
 
-  const hasActiveFilters = categoryFilter !== "all" || conditions.length > 0 || selectedProjectIds.size > 0;
+    // Apply location selection filter
+    if (selectedLocations.size > 0) {
+      result = result.filter((project) => project.locationId && selectedLocations.has(project.locationId));
+    }
+
+    return result;
+  }, [projectsAfterCategory, readyConditions, logicOperator, selectedProjectIds, selectedThemes, selectedLocations]);
+
+  const hasActiveFilters = categoryFilter !== "all" || conditions.length > 0 || selectedProjectIds.size > 0 || selectedThemes.size > 0 || selectedLocations.size > 0;
+
+  const availableThemes = useMemo(() => {
+    const themes = new Set<string>();
+    projects.forEach(p => {
+      if (p.projectTheme && p.projectTheme.trim()) {
+        themes.add(p.projectTheme.trim());
+      }
+    });
+    return Array.from(themes).sort();
+  }, [projects]);
 
   // Projects available for the multi-select dropdown (respects category filter)
   const projectsForSelector = useMemo(() => {
@@ -470,6 +603,7 @@ export default function Home() {
   const activeProjects = projects.filter((project) => isInProgressStatus(project.status)).length;
   const doneCount = projects.filter((project) => isDoneStatus(project.status)).length;
   const upcomingCount = projects.filter((project) => isUpcomingStatus(project.status)).length;
+  const postponedCount = projects.filter((project) => isPostponedStatus(project.status)).length;
 
   const addCondition = () => {
     if (availableFieldOptions.length === 0) return;
@@ -504,8 +638,9 @@ export default function Home() {
     <div className="min-h-screen bg-muted/30 pb-20">
       <Navigation />
 
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-        <div className="mb-4 flex justify-end">
+      <main className="w-full py-6">
+        <div className="mx-auto max-w-[1600px] px-4 sm:px-6">
+          <div className="mb-4 flex justify-end">
           <ProjectDialog
             trigger={
               <button className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white shadow-md transition-all hover:bg-primary/90 hover:shadow-lg">
@@ -577,6 +712,9 @@ export default function Home() {
                 <span className={`rounded-full bg-red-100 px-2 py-1 text-xs font-medium text-red-700${delayedCount > 0 ? " animate-delayed-blink" : ""}`}>
                   {delayedCount} Delayed
                 </span>
+                <span className="rounded-full bg-yellow-100 px-2 py-1 text-xs font-medium text-yellow-700">
+                  {postponedCount} Postponed
+                </span>
                 <EWSSummaryBadges projects={projects} />
               </div>
             </CardContent>
@@ -605,6 +743,130 @@ export default function Home() {
                 {cat === "all" ? `Semua (${projects.length})` : cat === "kontraktual" ? `Kontraktual (${kontraktualProjects.length})` : `Non-K (${nonKontraktualProjects.length})`}
               </button>
             ))}
+          </div>
+
+          {/* Theme Dropdown */}
+          <div className="relative">
+            <button
+              onClick={() => setIsThemeDropdownOpen((prev) => !prev)}
+              className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition-all ${
+                selectedThemes.size > 0
+                  ? "bg-primary/10 text-primary ring-1 ring-primary/30"
+                  : "bg-muted/50 text-muted-foreground hover:bg-muted"
+              }`}
+            >
+              Tema Proyek
+              {selectedThemes.size > 0 && (
+                <span className="ml-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-[9px] font-bold text-white">
+                  {selectedThemes.size}
+                </span>
+              )}
+              <ChevronDown className="h-3 w-3" />
+            </button>
+
+            {isThemeDropdownOpen && (
+              <>
+                <div className="fixed inset-0 z-30" onClick={() => setIsThemeDropdownOpen(false)} />
+                <div className="absolute top-full left-0 z-40 mt-1 w-48 max-h-[240px] overflow-y-auto rounded-lg border border-border/60 bg-white shadow-lg py-1">
+                  {availableThemes.length === 0 ? (
+                    <div className="px-3 py-2 text-xs text-center text-muted-foreground">Tidak ada tema.</div>
+                  ) : (
+                    availableThemes.map((theme) => {
+                      const isSelected = selectedThemes.has(theme);
+                      return (
+                        <button
+                          key={theme}
+                          onClick={() => {
+                            setSelectedThemes((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(theme)) next.delete(theme);
+                              else next.add(theme);
+                              return next;
+                            });
+                          }}
+                          className={`w-full flex items-center gap-2 px-3 py-2 text-left text-xs transition-colors hover:bg-muted/50 ${
+                            isSelected ? "bg-primary/5" : ""
+                          }`}
+                        >
+                          <div className={`h-3.5 w-3.5 rounded border flex items-center justify-center flex-shrink-0 ${
+                            isSelected ? "bg-primary border-primary" : "border-border"
+                          }`}>
+                            {isSelected && (
+                              <svg viewBox="0 0 12 12" className="h-2.5 w-2.5 text-white" fill="none" stroke="currentColor" strokeWidth="2">
+                                <path d="M2 6l3 3 5-5" />
+                              </svg>
+                            )}
+                          </div>
+                          <span className="font-medium truncate">{theme}</span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Location Dropdown */}
+          <div className="relative">
+            <button
+              onClick={() => setIsLocationDropdownOpen((prev) => !prev)}
+              className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition-all ${
+                selectedLocations.size > 0
+                  ? "bg-primary/10 text-primary ring-1 ring-primary/30"
+                  : "bg-muted/50 text-muted-foreground hover:bg-muted"
+              }`}
+            >
+              Lokasi
+              {selectedLocations.size > 0 && (
+                <span className="ml-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-[9px] font-bold text-white">
+                  {selectedLocations.size}
+                </span>
+              )}
+              <ChevronDown className="h-3 w-3" />
+            </button>
+
+            {isLocationDropdownOpen && (
+              <>
+                <div className="fixed inset-0 z-30" onClick={() => setIsLocationDropdownOpen(false)} />
+                <div className="absolute top-full left-0 z-40 mt-1 w-48 max-h-[240px] overflow-y-auto rounded-lg border border-border/60 bg-white shadow-lg py-1">
+                  {(!allLocations || allLocations.length === 0) ? (
+                    <div className="px-3 py-2 text-xs text-center text-muted-foreground">Tidak ada lokasi.</div>
+                  ) : (
+                    allLocations.map((loc) => {
+                      const isSelected = selectedLocations.has(loc.id);
+                      return (
+                        <button
+                          key={loc.id}
+                          onClick={() => {
+                            setSelectedLocations((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(loc.id)) next.delete(loc.id);
+                              else next.add(loc.id);
+                              return next;
+                            });
+                          }}
+                          className={`w-full flex items-center gap-2 px-3 py-2 text-left text-xs transition-colors hover:bg-muted/50 ${
+                            isSelected ? "bg-primary/5" : ""
+                          }`}
+                        >
+                          <div className={`h-3.5 w-3.5 rounded border flex items-center justify-center flex-shrink-0 ${
+                            isSelected ? "bg-primary border-primary" : "border-border"
+                          }`}>
+                            {isSelected && (
+                              <svg viewBox="0 0 12 12" className="h-2.5 w-2.5 text-white" fill="none" stroke="currentColor" strokeWidth="2">
+                                <path d="M2 6l3 3 5-5" />
+                              </svg>
+                            )}
+                          </div>
+                          <span className="font-medium truncate">{loc.name}</span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </>
+            )}
           </div>
 
           {/* Divider */}
@@ -734,6 +996,8 @@ export default function Home() {
                   setProjectSearchQuery("");
                   setLogicOperator("AND");
                   setConditions([]);
+                  setSelectedThemes(new Set());
+                  setSelectedLocations(new Set());
                 }}
                 className="flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-1 text-[10px] font-semibold text-red-600 hover:bg-red-100 transition-colors"
               >
@@ -859,7 +1123,10 @@ export default function Home() {
                               <SelectValue placeholder="Nilai" />
                             </SelectTrigger>
                             <SelectContent className="bg-white">
-                              {(config.options || []).map((option) => (
+                              {(condition.field === "projectTheme"
+                                ? Array.from(new Set(projects.map((p) => p.projectTheme).filter(Boolean))) as string[]
+                                : config.options || []
+                              ).map((option) => (
                                 <SelectItem key={option} value={option}>
                                   {option}
                                 </SelectItem>
@@ -941,21 +1208,24 @@ export default function Home() {
             )}
           </div>
         </div>
+        </div> {/* End top constrained section */}
 
-        <RunningText projects={filteredProjects} />
+        <div className="px-4 sm:px-6">
+          <RunningText projects={filteredProjects} />
+        </div>
 
-        <div className="mb-4">
-          <Card className="overflow-hidden border-border/50 shadow-lg">
-            <MapComponent projects={filteredProjects} className="h-[450px] w-full" />
+        <div className="mb-8 w-full px-2 sm:px-4">
+          <Card className="overflow-hidden border-border/50 shadow-lg rounded-xl">
+            <MapComponent projects={filteredProjects} locations={allLocations} className="min-h-[500px] h-[70vh] w-full" />
           </Card>
         </div>
 
         {/* Project Timeline Overview (Gantt) */}
-        <div className="mb-4">
+        <div className="mb-8 w-full px-2 sm:px-4 overflow-x-auto">
           <DashboardGantt projects={filteredProjects} />
         </div>
 
-        <div className="space-y-4">
+        <div className="mx-auto max-w-[1600px] px-4 sm:px-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-lg font-semibold">Recent Projects</h2>
           </div>

@@ -74,17 +74,9 @@ postgresql://postgres.<project-ref>:<password>@aws-1-ap-south-1.pooler.supabase.
 
 > ⚠️ Ganti `<password>` dengan password database yang Anda buat di langkah 2.1
 
-### 2.3 Jalankan Migrasi Skema Database
+### 2.3 Auto-Migrasi Skema Database
 
-Di komputer Anda, ubah file `.env` untuk sementara menggunakan connection string Supabase tersebut, lalu jalankan:
-
-```bash
-npm run db:push
-```
-
-Perintah ini akan membuat semua tabel (`projects`, `progress_logs`, `work_items`, `project_addendums`, `project_events`) di Supabase secara otomatis.
-
-> Setelah migrasi selesai, kembalikan `.env` ke nilai semula jika Anda masih perlu development lokal.
+Kabar baik! Anda **tidak perlu menjalankan migrasi secara manual**. Kami telah mengatur agar perintah `npm run db:push` dijalankan secara otomatis setiap kali Anda men-deploy ke Render. Semua tabel akan dibuat otomatis di Supabase saat proses build di server berjalan.
 
 ---
 
@@ -154,37 +146,43 @@ Hasilnya akan berupa 64 karakter acak. Contoh: `7d9f...`. Salin dan simpan.
 
 ## TAHAP 4 — Deploy di Render.com
 
-### 4.1 Buat Web Service via Blueprint
+Ada dua cara untuk deploy. Jika Anda diminta memasukkan kartu kredit saat menggunakan cara Blueprint, gunakan **Cara B (Manual)** yang 100% tidak memerlukan kartu kredit.
 
-1. Login ke [render.com](https://render.com)
-2. Klik tombol **New +** di navbar atas
-3. Pilih **Blueprint**
-4. Klik **Connect a repository** → hubungkan akun GitHub Anda
-5. Cari dan pilih repository `stock-smart`
-6. Render akan otomatis mendeteksi file `render.yaml` di root repo
-7. Klik **Apply** / **Deploy Blueprint**
+### Cara A — Menggunakan Blueprint (Sangat Direkomendasikan!) 🌟
+*Cara ini paling mudah karena file `render.yaml` sudah kami konfigurasikan secara penuh untuk Anda.*
+1. Login ke [render.com](https://render.com) → **New +** → **Blueprint**.
+2. Hubungkan repository GitHub Anda.
+3. Klik **Apply**. Render akan otomatis membaca file `render.yaml` dan membuatkan layanan webnya.
+4. Anda akan diminta untuk mengisi nilai Environment Variables (`DATABASE_URL`, `JWT_SECRET`, dll). Isi dengan nilai yang sudah Anda siapkan di Tahap 3.
 
-### 4.2 Isi Environment Variables
+### Cara B — Web Service Manual
+*Gunakan ini jika Anda lebih suka mengatur semuanya satu per satu secara manual.*
 
-Setelah Blueprint selesai dibuat, Render akan meminta Anda mengisi env var yang belum ada nilainya:
+1.  Di Dashboard Render, klik **New +** → **Web Service**.
+2.  Pilih repository **seaweedprojectmonitor**.
+3.  Konfigurasi Dasar:
+    *   **Name:** `stock-smart`
+    *   **Region:** `Singapore` (ap-southeast-1)
+    *   **Branch:** `main`
+    *   **Language:** `Node` (Pastikan menggunakan Node versi terbaru)
+4.  Pengaturan Build & Start:
+    *   **Build Command:** `npm ci --legacy-peer-deps && npm run build && npm run db:push`
+    *   **Start Command:** `npm start`
+5.  Pilih Paket:
+    *   Pastikan memilih **Free ($0/month)**.
+6.  Klik tombol **Advanced** (Penting!), lalu klik **Add Environment Variable** untuk memasukkan 4 kunci:
+    *   `DATABASE_URL` : (URL Supabase dari Tahap 3.1)
+    *   `ADMIN_USERNAME` : `admin`
+    *   `ADMIN_PASSWORD_HASH` : (Hasil Hash dari Tahap 3.3)
+    *   `JWT_SECRET` : (String acak dari Tahap 3.4)
+7.  Klik **Create Web Service**.
 
-> Render akan menunjukkan form untuk `DATABASE_URL` (karena di `render.yaml` di-set `sync: false`)
+---
 
-Isi nilai-nilai berikut di dashboard Render → **Environment**:
-
-| Key | Value |
-|-----|-------|
-| `DATABASE_URL` | Connection string Supabase Anda |
-| `ADMIN_USERNAME` | `admin` (atau username pilihan Anda) |
-| `ADMIN_PASSWORD_HASH` | Hash bcrypt dari Tahap 3.3 |
-| `JWT_SECRET` | String random dari Tahap 3.4 |
-
-Klik **Save Changes** → Render akan otomatis trigger deploy ulang.
-
-### 4.3 Pantau Progress Build
+### 4.2 Pantau Progress Build
 
 1. Klik tab **Logs** di dashboard service Anda
-2. Anda akan melihat proses build: `npm ci && npm run build`
+2. Anda akan melihat proses instalasi dan build yang diakhiri dengan auto-migrasi database (`npm run db:push`)
 3. Setelah build selesai, Render akan menjalankan `npm run start`
 4. Jika berhasil, log akan menampilkan: `Server running on port 10000` (Render menggunakan port 10000)
 
@@ -254,8 +252,8 @@ Render secara otomatis mendeteksi push ke branch `main` dan trigger build + depl
 ### ❌ Login gagal: `Username atau password salah`
 **Solusi**: Pastikan `ADMIN_PASSWORD_HASH` adalah bcrypt hash yang valid (dimulai dengan `$2b$`), dan `ADMIN_USERNAME` sudah sesuai.
 
-### ❌ Halaman kosong / 404 setelah login
-**Solusi**: Database belum punya tabel. Jalankan `npm run db:push` dari lokal dengan `DATABASE_URL` yang mengarah ke Supabase.
+### ❌ Halaman kosong / 404 setelah login / Tabel Tidak Ditemukan
+**Solusi**: Proses `npm run db:push` mungkin gagal saat build. Periksa Log di dashboard Render. Pastikan URL Supabase Anda valid, menggunakan port 6543, dan ditambahkan parameter `?sslmode=no-verify`.
 
 ### ❌ Aplikasi lambat saat pertama dibuka
 **Ini normal** — ini adalah cold start dari plan gratis. Tunggu 30-60 detik.

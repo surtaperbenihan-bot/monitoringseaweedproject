@@ -1,12 +1,12 @@
 import { useParams } from "wouter";
 import { useMemo, useState } from "react";
-import { useProject, useProjectProgress, useDeleteProject, useWorkItems, useDeleteProgressLog } from "@/hooks/use-projects";
+import { useProject, useProjectProgress, useDeleteProject, useWorkItems, useDeleteProgressLog, useLocations } from "@/hooks/use-projects";
 import Navigation from "@/components/Navigation";
 import SCurveChart from "@/components/SCurveChart";
 import UpdateProgressDialog from "@/components/UpdateProgressDialog";
 
 import GanttChart from "@/components/GanttChart";
-import { Loader2, ArrowLeft, Calendar, DollarSign, MapPin, Trash2, CheckCircle2, Pencil, FileX } from "lucide-react";
+import { Loader2, ArrowLeft, Calendar, DollarSign, MapPin, Trash2, CheckCircle2, Pencil, FileX, Tag } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { format, parseISO, startOfDay, differenceInCalendarDays } from "date-fns";
 import { Button } from "@/components/ui/button";
@@ -22,7 +22,7 @@ import { api, buildUrl } from "@shared/routes";
 import { authFetch } from "@/lib/queryClient";
 import { type ProjectAddendum, type ProgressLog } from "@shared/schema";
 import EditProgressLogDialog from "@/components/EditProgressLogDialog";
-import { History, FileText } from "lucide-react";
+import { History, FileText, User } from "lucide-react";
 import {
   Popover,
   PopoverContent,
@@ -49,10 +49,15 @@ function isUpcomingStatus(status?: string | null): boolean {
   return normalizeStatus(status) === "upcoming";
 }
 
+function isPostponedStatus(status?: string | null): boolean {
+  return normalizeStatus(status) === "postponed";
+}
+
 function getStatusBadgeClass(status?: string | null): string {
   if (isDoneStatus(status)) return "bg-green-100 text-green-700";
   if (isDelayedStatus(status)) return "bg-red-100 text-red-700";
   if (isUpcomingStatus(status)) return "bg-slate-100 text-slate-700";
+  if (isPostponedStatus(status)) return "bg-yellow-100 text-yellow-700";
   return "bg-blue-100 text-blue-700";
 }
 
@@ -130,6 +135,7 @@ export default function ProjectDetail() {
   };
 
   const { data: project, isLoading: pLoading } = useProject(id);
+  const { data: allLocations } = useLocations();
   const { data: progress, isLoading: lLoading } = useProjectProgress(id);
   const { data: workItems } = useWorkItems(id);
   const deleteProject = useDeleteProject();
@@ -268,9 +274,15 @@ export default function ProjectDetail() {
         <Navigation />
         <main className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
           <div className="mb-8">
-            <Link href="/" className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground mb-4 transition-colors">
-              <ArrowLeft className="w-4 h-4 mr-1" /> Kembali ke Dashboard
-            </Link>
+            <button 
+              onClick={() => window.history.back()} 
+              className="group inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-primary mb-6 transition-all duration-200 bg-white/50 hover:bg-white px-3 py-1.5 rounded-full border border-transparent hover:border-primary/20 shadow-sm hover:shadow"
+            >
+              <div className="bg-primary/10 text-primary p-1 rounded-full group-hover:bg-primary group-hover:text-white transition-colors">
+                <ArrowLeft className="w-3.5 h-3.5" />
+              </div>
+              Back to Dashboard
+            </button>
 
             <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
               <div>
@@ -284,6 +296,12 @@ export default function ProjectDetail() {
                     {project.status}
                   </span>
                 </div>
+                {project.projectTheme && (
+                  <div className="flex items-center gap-2 mt-2 text-sm text-purple-600 font-medium bg-purple-50 px-2 py-1 rounded-md inline-flex w-fit">
+                    <Tag className="w-3.5 h-3.5" />
+                    {project.projectTheme}
+                  </div>
+                )}
               </div>
 
               <div className="flex items-center gap-3">
@@ -467,6 +485,7 @@ export default function ProjectDetail() {
               <div className="h-[400px]">
                 <MapComponent
                   projects={[project]}
+                  locations={allLocations}
                   center={[project.latitude, project.longitude]}
                   zoom={14}
                   className="h-full w-full"
@@ -511,11 +530,18 @@ export default function ProjectDetail() {
     <div className="min-h-screen bg-muted/30 pb-20">
       <Navigation />
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
-        <div className="mb-8">
-          <Link href="/" className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground mb-4 transition-colors">
-            <ArrowLeft className="w-4 h-4 mr-1" /> Back to Dashboard
-          </Link>
+      <main className="w-full py-8">
+        <div className="mx-auto max-w-[1600px] px-4 sm:px-6">
+          <div className="mb-8">
+          <button 
+            onClick={() => window.history.back()} 
+            className="group inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-primary mb-6 transition-all duration-200 bg-white/50 hover:bg-white px-3 py-1.5 rounded-full border border-transparent hover:border-primary/20 shadow-sm hover:shadow"
+          >
+            <div className="bg-primary/10 text-primary p-1 rounded-full group-hover:bg-primary group-hover:text-white transition-colors">
+              <ArrowLeft className="w-3.5 h-3.5" />
+            </div>
+            Back to Dashboard
+          </button>
 
           <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
             <div>
@@ -525,6 +551,12 @@ export default function ProjectDetail() {
                   {project.status}
                 </span>
               </div>
+              {project.projectTheme && (
+                <div className="flex items-center gap-2 mb-2 text-sm text-primary font-medium bg-primary/5 px-2 py-1 rounded-md inline-flex w-fit border border-primary/10">
+                  <Tag className="w-3.5 h-3.5" />
+                  {project.projectTheme}
+                </div>
+              )}
               <p className="text-muted-foreground max-w-2xl">{project.description}</p>
             </div>
 
@@ -654,28 +686,34 @@ export default function ProjectDetail() {
             </CardContent>
           </Card>
         </div>
+        </div> {/* End top constrained section */}
 
         {/* S-Curve Chart - Full Width */}
-        <div className="mb-8">
-          <SCurveChart
-            data={canonicalProgress}
-            height={420}
-            startDate={project.startDate ?? undefined}
-            endDate={project.endDate ?? undefined}
-          />
+        <div className="mb-10 w-full px-2 sm:px-4">
+          <div className="bg-white rounded-xl shadow-sm border border-border/50 p-4">
+            <SCurveChart
+              data={canonicalProgress}
+              height={420}
+              startDate={project.startDate ?? undefined}
+              endDate={project.endDate ?? undefined}
+            />
+          </div>
         </div>
 
         {/* Progress Timeline (Gantt Chart) */}
-        <div className="mb-8">
-          <GanttChart
-            workItems={workItems || []}
-            projectStartDate={project.startDate ?? undefined}
-            projectEndDate={project.endDate ?? undefined}
-          />
+        <div className="mb-10 w-full px-2 sm:px-4 overflow-x-auto">
+          <div className="bg-white rounded-xl shadow-sm border border-border/50 p-4 min-w-[800px]">
+            <GanttChart
+              workItems={workItems || []}
+              projectStartDate={project.startDate ?? undefined}
+              projectEndDate={project.endDate ?? undefined}
+            />
+          </div>
         </div>
 
         {/* Two Column Grid: Project Info, Map */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+        <div className="mx-auto max-w-[1600px] px-4 sm:px-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
           {/* Project Overview Card - Compact */}
           <Card className="overflow-hidden border-border/50 shadow-md">
             <CardHeader className="pb-2 bg-muted/10 border-b border-border/10">
@@ -708,12 +746,27 @@ export default function ProjectDetail() {
                   }`}>
                   {new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR' }).format(project.contractValue ?? 0)}
                 </div>
-                {project.originalContractValue && project.originalContractValue !== project.contractValue && (
-                  <div className="text-[10px] text-muted-foreground/70 line-through mt-0.5">
-                    {new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR' }).format(project.originalContractValue ?? 0)}
-                  </div>
-                )}
               </div>
+
+              {/* Nama Penyedia */}
+              <div>
+                <div className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">Nama Penyedia</div>
+                <div className="text-sm font-medium flex items-center gap-1">
+                  <User className="w-3 h-3 text-muted-foreground" />
+                  {project.vendorName || "-"}
+                </div>
+              </div>
+
+              {/* Tema Proyek */}
+              {project.projectTheme && (
+                <div>
+                  <div className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">Tema Proyek</div>
+                  <div className="text-sm font-medium flex items-center gap-1">
+                    <Tag className="w-3 h-3 text-muted-foreground" />
+                    {project.projectTheme}
+                  </div>
+                </div>
+              )}
 
               {/* Contract Number */}
               <div>
@@ -738,20 +791,10 @@ export default function ProjectDetail() {
                   <div>
                     <div className="text-[10px] text-muted-foreground">End</div>
                     <div className="text-sm font-semibold">{format(new Date(project.endDate ?? new Date()), 'MMM d, yyyy')}</div>
-                    {project.originalEndDate && project.originalEndDate !== project.endDate && (
-                      <div className="text-[10px] text-muted-foreground/70 line-through">
-                        {format(new Date(project.originalEndDate!), 'MMM d, yyyy')}
-                      </div>
-                    )}
                   </div>
                 </div>
                 <div className="mt-2 text-xs text-muted-foreground">
                   <span className="font-medium">{contractDuration}</span> days
-                  {project.originalEndDate && project.originalEndDate !== project.endDate && (
-                    <span className="ml-1 text-amber-600 text-[10px]">
-                      (+{Math.ceil((new Date(project.endDate ?? new Date()).getTime() - new Date(project.originalEndDate!).getTime()) / (1000 * 60 * 60 * 24))} extended)
-                    </span>
-                  )}
                 </div>
               </div>
             </CardContent>
@@ -779,6 +822,7 @@ export default function ProjectDetail() {
             <div className="h-[220px]">
               <MapComponent
                 projects={[project]}
+                locations={allLocations}
                 center={[project.latitude, project.longitude]}
                 zoom={13}
                 className="h-full w-full"
@@ -899,6 +943,7 @@ export default function ProjectDetail() {
             </div>
           </CardContent>
         </Card>
+        </div>
       </main>
       {project && (
         <ProjectDialog

@@ -9,6 +9,17 @@ import {
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
+// Master locations table — one location can have many projects
+export const locations = pgTable("locations", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  latitude: doublePrecision("latitude").notNull(),
+  longitude: doublePrecision("longitude").notNull(),
+  address: text("address"),
+  // Geometry (GeoJSON) for polygon area
+  geometry: text("geometry"),
+});
+
 export const projects = pgTable("projects", {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
@@ -16,6 +27,9 @@ export const projects = pgTable("projects", {
   latitude: doublePrecision("latitude").notNull(),
   longitude: doublePrecision("longitude").notNull(),
   address: text("address"),
+
+  // Reference to master location (nullable for backward compat with existing projects)
+  locationId: integer("location_id").references(() => locations.id),
 
   // Category: 'kontraktual' or 'non-kontraktual'
   category: text("category").notNull().default("kontraktual"),
@@ -35,6 +49,9 @@ export const projects = pgTable("projects", {
 
   // Geometry (GeoJSON) for polygon area
   geometry: text("geometry"),
+
+  // Project theme for categorization/symbology
+  projectTheme: text("project_theme"),
 });
 
 export const progressLogs = pgTable(
@@ -109,12 +126,15 @@ export const projectEvents = pgTable(
   }),
 );
 
+export const insertLocationSchema = createInsertSchema(locations).omit({ id: true });
 export const insertProjectSchema = createInsertSchema(projects).omit({ id: true });
 export const insertProgressLogSchema = createInsertSchema(progressLogs).omit({ id: true });
 export const insertWorkItemSchema = createInsertSchema(workItems).omit({ id: true });
 export const insertAddendumSchema = createInsertSchema(projectAddendums).omit({ id: true });
 export const insertProjectEventSchema = createInsertSchema(projectEvents).omit({ id: true });
 
+export type Location = typeof locations.$inferSelect;
+export type InsertLocation = z.infer<typeof insertLocationSchema>;
 export type Project = typeof projects.$inferSelect;
 export type InsertProject = z.infer<typeof insertProjectSchema>;
 export type ProgressLog = typeof progressLogs.$inferSelect;

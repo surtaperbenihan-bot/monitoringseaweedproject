@@ -9,6 +9,7 @@ stocksmart.db-shm
 stocksmart.db-wal
 .env
 .env.local
+tokgithub.txt
 
 # Large media assets
 bg.png
@@ -22,3 +23,7 @@ tmpclaude-*
 
 # Platform-specific config
 .replit
+.local/
+attached_assets/
+*.bak
+*.bin

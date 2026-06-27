@@ -1,9 +1,12 @@
 
 import { db } from "./db";
 import {
+  locations,
   projects,
   progressLogs,
   workItems,
+  type Location,
+  type InsertLocation,
   type Project,
   type InsertProject,
   type ProgressLog,
@@ -20,6 +23,13 @@ import {
 import { and, asc, desc, eq } from "drizzle-orm";
 
 export interface IStorage {
+  // Locations
+  getLocations(): Promise<Location[]>;
+  getLocation(id: number): Promise<Location | undefined>;
+  createLocation(location: InsertLocation): Promise<Location>;
+  updateLocation(id: number, updates: Partial<InsertLocation>): Promise<Location>;
+  deleteLocation(id: number): Promise<void>;
+
   getProjects(): Promise<Project[]>;
   getProject(id: number): Promise<Project | undefined>;
   createProject(project: InsertProject): Promise<Project>;
@@ -45,6 +55,41 @@ export interface IStorage {
 }
 
 export class DatabaseStorage implements IStorage {
+  // --- LOCATIONS ---
+  async getLocations(): Promise<Location[]> {
+    return await db.select().from(locations).orderBy(asc(locations.name));
+  }
+
+  async getLocation(id: number): Promise<Location | undefined> {
+    const [location] = await db.select().from(locations).where(eq(locations.id, id));
+    return location;
+  }
+
+  async createLocation(insertLocation: InsertLocation): Promise<Location> {
+    const [location] = await db.insert(locations).values(insertLocation).returning();
+    return location;
+  }
+
+  async updateLocation(id: number, updates: Partial<InsertLocation>): Promise<Location> {
+    const [location] = await db
+      .update(locations)
+      .set(updates)
+      .where(eq(locations.id, id))
+      .returning();
+    return location;
+  }
+
+  async deleteLocation(id: number): Promise<void> {
+    // Disassociate all projects that reference this location (set locationId to null)
+    await db
+      .update(projects)
+      .set({ locationId: null })
+      .where(eq(projects.locationId, id));
+    // Now safely delete the location
+    await db.delete(locations).where(eq(locations.id, id));
+  }
+
+  // --- PROJECTS ---
   async getProjects(): Promise<Project[]> {
     const allProjects = await db.select().from(projects);
 

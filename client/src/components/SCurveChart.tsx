@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef } from "react";
+import { useState, useMemo, useRef, useEffect } from "react";
 import {
   LineChart,
   Line,
@@ -212,6 +212,17 @@ export default function SCurveChart({ data, height = 300, startDate, endDate }: 
       setIsExporting(false);
     }
   };
+
+  useEffect(() => {
+    const handleVoiceAction = (e: any) => {
+      if (e.detail === "EXPORT_SCURVE" && !isExporting && chartData.length > 0) {
+        handleExportHighResPng();
+      }
+    };
+    
+    window.addEventListener("voice-action", handleVoiceAction);
+    return () => window.removeEventListener("voice-action", handleVoiceAction);
+  }, [isExporting, chartData.length]);
 
   const CustomTooltip = ({ active, payload, label }: any) => {
     if (active && payload && payload.length) {

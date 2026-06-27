@@ -1,8 +1,8 @@
 import { useState, useEffect } from "react";
 import { useForm, useFieldArray } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { insertProjectSchema, type InsertProject, type WorkItem, type Project } from "@shared/schema";
-import { useCreateProject, useUpdateProject } from "@/hooks/use-projects";
+import { insertProjectSchema, type InsertProject, type WorkItem, type Project, type Location } from "@shared/schema";
+import { useProjects, useCreateProject, useUpdateProject, useLocations, useCreateLocation, useUpdateLocation, useDeleteLocation } from "@/hooks/use-projects";
 import { useToast } from "@/hooks/use-toast";
 import { authFetch } from "@/lib/queryClient";
 import {
@@ -12,11 +12,21 @@ import {
     DialogTitle,
     DialogTrigger,
 } from "@/components/ui/dialog";
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { Loader2, Plus, Trash2, FileX, AlertTriangle, Lock, ShieldCheck } from "lucide-react";
+import { Loader2, Plus, Trash2, FileX, AlertTriangle, Lock, ShieldCheck, MapPin, Search, Pencil } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { z } from "zod";
 import { MapContainer, TileLayer, Marker, useMapEvents } from "react-leaflet";
@@ -32,6 +42,7 @@ const formSchema = insertProjectSchema.extend({
     address: z.string().optional(),
     contractValue: z.string().or(z.number()).transform(val => Number(val)).optional(),
     category: z.enum(['kontraktual', 'non-kontraktual']).default('kontraktual'),
+    locationId: z.number().nullable().optional(),
     workItems: z.array(z.object({
         id: z.number().optional(), // Added ID for editing
         name: z.string().min(1, "Name is required"),
@@ -44,7 +55,7 @@ const formSchema = insertProjectSchema.extend({
 
 type FormValues = z.infer<typeof formSchema>;
 
-const PROJECT_STATUS_OPTIONS = ["Upcoming", "Done", "Delayed", "In Progress"] as const;
+const PROJECT_STATUS_OPTIONS = ["Upcoming", "Done", "Delayed", "Postponed", "In Progress"] as const;
 type ProjectStatusOption = typeof PROJECT_STATUS_OPTIONS[number];
 
 // Fix for default Leaflet icons
@@ -145,6 +156,7 @@ function normalizeProjectStatus(status?: string | null): ProjectStatusOption {
     if (normalized === "upcoming") return "Upcoming";
     if (normalized === "done") return "Done";
     if (normalized === "delayed") return "Delayed";
+    if (normalized === "postponed") return "Postponed";
     if (normalized === "in progress") return "In Progress";
     return "In Progress";
 }
@@ -156,9 +168,26 @@ export default function ProjectDialog({ project, trigger, open: controlledOpen, 
     const isOpen = controlledOpen !== undefined ? controlledOpen : internalOpen;
     const setOpen = onOpenChange || setInternalOpen;
 
+    // Location mode: 'select' (pick existing) | 'create' (new location) | null (legacy/no location)
+    const [locationMode, setLocationMode] = useState<'select' | 'create' | null>(null);
+    const [locationSearchTerm, setLocationSearchTerm] = useState("");
+    const [newLocationName, setNewLocationName] = useState("");
+
+    // Location edit/delete state
+    const [isEditingLocation, setIsEditingLocation] = useState(false);
+    const [editLocationName, setEditLocationName] = useState("");
+    const [editLocationAddress, setEditLocationAddress] = useState("");
+    const [showDeleteLocationDialog, setShowDeleteLocationDialog] = useState(false);
+
     const { toast } = useToast();
     const createProject = useCreateProject();
     const updateProject = useUpdateProject();
+    const { data: projects } = useProjects();
+    const { data: allLocations } = useLocations();
+    const createLocation = useCreateLocation();
+    const updateLocationMutation = useUpdateLocation();
+    const deleteLocationMutation = useDeleteLocation();
+    const existingThemes = Array.from(new Set(projects?.map((p: any) => p.projectTheme).filter(Boolean)));
 
     const isEditMode = !!project;
     const isLockedByDelay = isEditMode && isProjectDelayed(project?.endDate, project?.status);
@@ -209,6 +238,8 @@ export default function ProjectDialog({ project, trigger, open: controlledOpen, 
             longitude: 118.0,
             vendorName: "",
             contractNumber: "",
+            projectTheme: "",
+            locationId: null,
             workItems: [],
         },
     });
@@ -228,6 +259,8 @@ export default function ProjectDialog({ project, trigger, open: controlledOpen, 
                     contractValue: project.contractValue || undefined,
                     vendorName: project.vendorName || "",
                     contractNumber: project.contractNumber || "",
+                    projectTheme: project.projectTheme || "",
+                    locationId: project.locationId || null,
                     startDate: toDateInputValue(project.startDate),
                     endDate: toDateInputValue(project.endDate),
                     geometry: project.geometry || null,
@@ -249,6 +282,12 @@ export default function ProjectDialog({ project, trigger, open: controlledOpen, 
                     })) || []
                 });
                 setGeometry(project.geometry || null);
+                // Determine location mode for edit
+                if (project.locationId) {
+                    setLocationMode('select');
+                } else {
+                    setLocationMode('create');
+                }
             } else {
                 form.reset({
                     status: normalizeProjectStatus("In Progress"),
@@ -257,10 +296,15 @@ export default function ProjectDialog({ project, trigger, open: controlledOpen, 
                     longitude: 118.0,
                     vendorName: "",
                     contractNumber: "",
+                    projectTheme: "",
+                    locationId: null,
                     workItems: [],
                     geometry: null,
                 });
                 setGeometry(null);
+                setLocationMode(null);
+                setNewLocationName("");
+                setLocationSearchTerm("");
             }
             // Reset bypass state when dialog opens
             setBypassUnlocked(false);
@@ -284,7 +328,7 @@ export default function ProjectDialog({ project, trigger, open: controlledOpen, 
     const currentLatitude = form.watch("latitude");
     const currentLongitude = form.watch("longitude");
 
-    const onSubmit = (data: FormValues) => {
+    const onSubmit = async (data: FormValues) => {
         // Add geometry to data
         data.geometry = geometry;
         data.status = normalizeProjectStatus(data.status);
@@ -319,6 +363,23 @@ export default function ProjectDialog({ project, trigger, open: controlledOpen, 
                 variant: "destructive"
             });
             return;
+        }
+
+        // If creating a new location, save it first
+        if (locationMode === 'create' && newLocationName.trim() && !data.locationId) {
+            try {
+                const newLoc = await createLocation.mutateAsync({
+                    name: newLocationName.trim(),
+                    latitude: Number(data.latitude),
+                    longitude: Number(data.longitude),
+                    address: data.address || null,
+                    geometry: geometry,
+                });
+                data.locationId = newLoc.id;
+            } catch (err: any) {
+                toast({ title: "Error", description: err.message || "Gagal menyimpan lokasi baru.", variant: "destructive" });
+                return;
+            }
         }
 
         if (data.category !== 'kontraktual') {
@@ -529,6 +590,15 @@ export default function ProjectDialog({ project, trigger, open: controlledOpen, 
                             <div className="space-y-4">
                                 <h3 className="font-semibold text-lg border-b pb-2">Informasi Pekerjaan</h3>
                                 <div className="space-y-2">
+                                    <Label htmlFor="projectTheme">Tema Proyek</Label>
+                                    <Input id="projectTheme" list="themeSuggestions" {...form.register("projectTheme")} placeholder="e.g. Infrastruktur Jalan, Gedung & Bangunan" />
+                                    <datalist id="themeSuggestions">
+                                        {existingThemes.map((theme, i) => (
+                                            <option key={i} value={theme as string} />
+                                        ))}
+                                    </datalist>
+                                </div>
+                                <div className="space-y-2">
                                     <Label htmlFor="name">Nama Pekerjaan *</Label>
                                     <Input id="name" {...form.register("name")} placeholder="e.g. Pembangunan Dermaga" />
                                     {form.formState.errors.name && (
@@ -597,6 +667,7 @@ export default function ProjectDialog({ project, trigger, open: controlledOpen, 
                                             <SelectItem value="Upcoming">Upcoming</SelectItem>
                                             <SelectItem value="Done">Done</SelectItem>
                                             <SelectItem value="Delayed">Delayed</SelectItem>
+                                            <SelectItem value="Postponed">Postponed</SelectItem>
                                             <SelectItem value="In Progress">In Progress</SelectItem>
                                         </SelectContent>
                                     </Select>
@@ -658,31 +729,352 @@ export default function ProjectDialog({ project, trigger, open: controlledOpen, 
 
                             <div className="space-y-4">
                                 <h3 className="font-semibold text-lg border-b pb-2">Lokasi & Deskripsi</h3>
-                                <div className="space-y-2">
-                                    <Label>Lokasi {!isKontraktual && '*'} (Klik pada peta untuk memilih)</Label>
-                                    <div className="h-[250px] w-full rounded-lg overflow-hidden border">
-                                        <MapContainer center={[currentLatitude || -2.5, currentLongitude || 118.0] as any} zoom={5} className="h-full w-full">
-                                            <TileLayer
-                                                attribution={'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' as any}
-                                                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                                            />
-                                            <LocationMarker
-                                                onLocationSelect={handleLocationSelect}
-                                                initialPosition={currentLatitude && currentLongitude ? [currentLatitude, currentLongitude] : undefined}
-                                            />
-                                        </MapContainer>
+
+                                {/* Location Mode Selector */}
+                                <div className="space-y-3">
+                                    <Label>Pilih Lokasi</Label>
+                                    <div className="grid grid-cols-2 gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setLocationMode('select');
+                                                setNewLocationName("");
+                                            }}
+                                            className={`p-3 rounded-lg border-2 text-left transition-all text-sm ${locationMode === 'select'
+                                                ? 'border-emerald-500 bg-emerald-50 ring-2 ring-emerald-200'
+                                                : 'border-border hover:border-muted-foreground/30'
+                                            }`}
+                                        >
+                                            <div className="font-semibold flex items-center gap-1.5">
+                                                <MapPin className="w-4 h-4" /> Pilih Lokasi yang Ada
+                                            </div>
+                                            <p className="text-xs text-muted-foreground mt-0.5">
+                                                {allLocations?.length || 0} lokasi terdaftar
+                                            </p>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setLocationMode('create');
+                                                form.setValue("locationId", null);
+                                            }}
+                                            className={`p-3 rounded-lg border-2 text-left transition-all text-sm ${locationMode === 'create'
+                                                ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-200'
+                                                : 'border-border hover:border-muted-foreground/30'
+                                            }`}
+                                        >
+                                            <div className="font-semibold flex items-center gap-1.5">
+                                                <Plus className="w-4 h-4" /> Buat Lokasi Baru
+                                            </div>
+                                            <p className="text-xs text-muted-foreground mt-0.5">
+                                                Daftarkan lokasi/pos baru
+                                            </p>
+                                        </button>
                                     </div>
-                                    <div className="grid grid-cols-2 gap-4">
-                                        <div className="space-y-1">
-                                            <Label htmlFor="latitude" className="text-xs">Latitude</Label>
-                                            <Input id="latitude" type="number" step="any" {...form.register("latitude")} readOnly className="bg-muted h-8 text-xs" />
+
+                                    {/* --- Mode: Select Existing Location --- */}
+                                    {locationMode === 'select' && (
+                                        <div className="space-y-2 p-3 rounded-lg border bg-emerald-50/30">
+                                            <div className="relative">
+                                                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                                                <Input
+                                                    placeholder="Cari nama lokasi..."
+                                                    value={locationSearchTerm}
+                                                    onChange={(e) => setLocationSearchTerm(e.target.value)}
+                                                    className="pl-8 h-9"
+                                                />
+                                            </div>
+                                            <div className="max-h-[140px] overflow-y-auto space-y-1 rounded-md border bg-white p-1">
+                                                {(allLocations || [])
+                                                    .filter(loc => !locationSearchTerm || loc.name.toLowerCase().includes(locationSearchTerm.toLowerCase()))
+                                                    .map((loc: Location) => {
+                                                        const isSelected = form.watch("locationId") === loc.id;
+                                                        return (
+                                                            <button
+                                                                key={loc.id}
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    form.setValue("locationId", loc.id);
+                                                                    form.setValue("latitude", loc.latitude);
+                                                                    form.setValue("longitude", loc.longitude);
+                                                                    form.setValue("address", loc.address || "");
+                                                                    setGeometry(loc.geometry || null);
+                                                                    form.setValue("geometry", loc.geometry || null);
+                                                                }}
+                                                                className={`w-full text-left px-3 py-2 rounded-md text-sm transition-colors flex items-start gap-2 ${isSelected
+                                                                    ? 'bg-emerald-100 text-emerald-800 font-medium'
+                                                                    : 'hover:bg-muted/50'
+                                                                }`}
+                                                            >
+                                                                <MapPin className={`w-3.5 h-3.5 mt-0.5 flex-shrink-0 ${isSelected ? 'text-emerald-600' : 'text-muted-foreground'}`} />
+                                                                <div>
+                                                                    <div>{loc.name}</div>
+                                                                    {loc.address && (
+                                                                        <div className="text-[10px] text-muted-foreground truncate max-w-[300px]">{loc.address}</div>
+                                                                    )}
+                                                                </div>
+                                                            </button>
+                                                        );
+                                                    })}
+                                                {(allLocations || []).filter(loc => !locationSearchTerm || loc.name.toLowerCase().includes(locationSearchTerm.toLowerCase())).length === 0 && (
+                                                    <div className="text-xs text-muted-foreground text-center py-4">
+                                                        Tidak ada lokasi ditemukan. Silakan buat lokasi baru.
+                                                    </div>
+                                                )}
+                                            </div>
+                                            {form.watch("locationId") && !isEditingLocation && (
+                                                <div className="text-xs text-emerald-700 bg-emerald-100 rounded px-2 py-1.5 flex items-center justify-between gap-2">
+                                                    <div className="flex items-center gap-1 min-w-0">
+                                                        <MapPin className="w-3 h-3 flex-shrink-0" />
+                                                        <span className="truncate">Lokasi terpilih: <strong>{allLocations?.find(l => l.id === form.watch("locationId"))?.name}</strong></span>
+                                                    </div>
+                                                    <div className="flex items-center gap-1 flex-shrink-0">
+                                                        <button
+                                                            type="button"
+                                                            title="Edit Detail Lokasi"
+                                                            onClick={() => {
+                                                                const loc = allLocations?.find(l => l.id === form.watch("locationId"));
+                                                                if (loc) {
+                                                                    setEditLocationName(loc.name);
+                                                                    setEditLocationAddress(loc.address || "");
+                                                                    setIsEditingLocation(true);
+                                                                }
+                                                            }}
+                                                            className="p-1 rounded hover:bg-emerald-200 text-emerald-700 transition-colors"
+                                                        >
+                                                            <Pencil className="w-3 h-3" />
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            title="Hapus Lokasi dari Master Data"
+                                                            onClick={() => setShowDeleteLocationDialog(true)}
+                                                            className="p-1 rounded hover:bg-red-200 text-red-600 transition-colors"
+                                                        >
+                                                            <Trash2 className="w-3 h-3" />
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            )}
+
+                                            {/* --- Mode: Edit Existing Location --- */}
+                                            {isEditingLocation && form.watch("locationId") && (() => {
+                                                const selectedLocId = form.watch("locationId");
+                                                const linkedProjectCount = (projects || []).filter((p: any) => p.locationId === selectedLocId && p.id !== project?.id).length;
+                                                return (
+                                                    <div className="space-y-3 p-3 rounded-lg border-2 border-amber-400 bg-amber-50/60">
+                                                        <div className="flex items-center gap-2 text-amber-700 text-xs font-semibold">
+                                                            <AlertTriangle className="w-3.5 h-3.5" />
+                                                            Mode Edit Lokasi
+                                                            {linkedProjectCount > 0 && (
+                                                                <span className="bg-amber-200 text-amber-800 px-1.5 py-0.5 rounded-full text-[10px] font-bold">
+                                                                    +{linkedProjectCount} proyek lain akan terpengaruh
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        <div className="space-y-1">
+                                                            <Label className="text-xs font-medium">Nama Lokasi</Label>
+                                                            <Input
+                                                                value={editLocationName}
+                                                                onChange={(e) => setEditLocationName(e.target.value)}
+                                                                className="h-9"
+                                                                placeholder="Nama lokasi..."
+                                                            />
+                                                        </div>
+                                                        <div className="space-y-1">
+                                                            <Label className="text-xs">Klik pada peta untuk memindahkan titik lokasi</Label>
+                                                            <div className="h-[180px] w-full rounded-lg overflow-hidden border">
+                                                                <MapContainer center={[currentLatitude || -2.5, currentLongitude || 118.0] as any} zoom={10} className="h-full w-full">
+                                                                    <TileLayer
+                                                                        attribution={'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' as any}
+                                                                        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                                                                    />
+                                                                    <LocationMarker
+                                                                        onLocationSelect={(lat, lng) => {
+                                                                            form.setValue("latitude", lat);
+                                                                            form.setValue("longitude", lng);
+                                                                        }}
+                                                                        initialPosition={currentLatitude && currentLongitude ? [currentLatitude, currentLongitude] : undefined}
+                                                                    />
+                                                                </MapContainer>
+                                                            </div>
+                                                        </div>
+                                                        <div className="grid grid-cols-2 gap-3">
+                                                            <div className="space-y-1">
+                                                                <Label className="text-xs">Latitude</Label>
+                                                                <Input type="number" step="any" {...form.register("latitude")} readOnly className="bg-muted h-8 text-xs" />
+                                                            </div>
+                                                            <div className="space-y-1">
+                                                                <Label className="text-xs">Longitude</Label>
+                                                                <Input type="number" step="any" {...form.register("longitude")} readOnly className="bg-muted h-8 text-xs" />
+                                                            </div>
+                                                        </div>
+                                                        <div className="flex items-center gap-2 pt-1">
+                                                            <Button
+                                                                type="button"
+                                                                size="sm"
+                                                                className="bg-amber-600 hover:bg-amber-700 text-white text-xs"
+                                                                disabled={updateLocationMutation.isPending}
+                                                                onClick={async () => {
+                                                                    const locId = form.watch("locationId");
+                                                                    if (!locId || !editLocationName.trim()) return;
+                                                                    try {
+                                                                        await updateLocationMutation.mutateAsync({
+                                                                            id: locId,
+                                                                            data: {
+                                                                                name: editLocationName.trim(),
+                                                                                latitude: Number(form.getValues("latitude")),
+                                                                                longitude: Number(form.getValues("longitude")),
+                                                                                address: editLocationAddress || null,
+                                                                            },
+                                                                        });
+                                                                        toast({ title: "Berhasil", description: `Lokasi "${editLocationName.trim()}" berhasil diperbarui.` });
+                                                                        setIsEditingLocation(false);
+                                                                    } catch (err: any) {
+                                                                        toast({ title: "Error", description: err.message || "Gagal memperbarui lokasi.", variant: "destructive" });
+                                                                    }
+                                                                }}
+                                                            >
+                                                                {updateLocationMutation.isPending ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : null}
+                                                                Simpan Perubahan Lokasi
+                                                            </Button>
+                                                            <Button
+                                                                type="button"
+                                                                variant="ghost"
+                                                                size="sm"
+                                                                className="text-xs"
+                                                                onClick={() => {
+                                                                    // Revert coordinates to original location data
+                                                                    const loc = allLocations?.find(l => l.id === form.watch("locationId"));
+                                                                    if (loc) {
+                                                                        form.setValue("latitude", loc.latitude);
+                                                                        form.setValue("longitude", loc.longitude);
+                                                                    }
+                                                                    setIsEditingLocation(false);
+                                                                }}
+                                                            >
+                                                                Batal
+                                                            </Button>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })()}
+
+                                            {/* Delete Location Confirmation Dialog */}
+                                            <AlertDialog open={showDeleteLocationDialog} onOpenChange={setShowDeleteLocationDialog}>
+                                                <AlertDialogContent>
+                                                    <AlertDialogHeader>
+                                                        <AlertDialogTitle className="flex items-center gap-2">
+                                                            <AlertTriangle className="w-5 h-5 text-red-500" />
+                                                            Hapus Lokasi Master?
+                                                        </AlertDialogTitle>
+                                                        <AlertDialogDescription className="space-y-2 text-sm">
+                                                            {(() => {
+                                                                const selectedLocId = form.watch("locationId");
+                                                                const locName = allLocations?.find(l => l.id === selectedLocId)?.name || "";
+                                                                const otherProjectCount = (projects || []).filter((p: any) => p.locationId === selectedLocId && p.id !== project?.id).length;
+                                                                return (
+                                                                    <>
+                                                                        <p>Apakah Anda yakin ingin menghapus lokasi <strong className="text-foreground">"{locName}"</strong>?</p>
+                                                                        <p>Aksi ini akan menghapus lokasi ini dari master data dan membuat proyek ini{otherProjectCount > 0 ? ` serta <strong class="text-foreground">${otherProjectCount} proyek lainnya</strong>` : ""} yang menggunakan lokasi ini menjadi <strong className="text-foreground">tanpa lokasi</strong>.</p>
+                                                                        <p className="text-emerald-600 font-medium">✓ Proyek tidak akan terhapus — hanya referensi lokasi yang dihilangkan.</p>
+                                                                    </>
+                                                                );
+                                                            })()}
+                                                        </AlertDialogDescription>
+                                                    </AlertDialogHeader>
+                                                    <AlertDialogFooter>
+                                                        <AlertDialogCancel>Batal</AlertDialogCancel>
+                                                        <AlertDialogAction
+                                                            className="bg-red-600 hover:bg-red-700"
+                                                            disabled={deleteLocationMutation.isPending}
+                                                            onClick={async (e) => {
+                                                                e.preventDefault();
+                                                                const locId = form.watch("locationId");
+                                                                if (!locId) return;
+                                                                try {
+                                                                    await deleteLocationMutation.mutateAsync(locId);
+                                                                    form.setValue("locationId", null);
+                                                                    setLocationMode(null);
+                                                                    setShowDeleteLocationDialog(false);
+                                                                    toast({ title: "Berhasil", description: "Lokasi berhasil dihapus dari master data." });
+                                                                } catch (err: any) {
+                                                                    toast({ title: "Error", description: err.message || "Gagal menghapus lokasi.", variant: "destructive" });
+                                                                }
+                                                            }}
+                                                        >
+                                                            {deleteLocationMutation.isPending ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : null}
+                                                            Hapus Lokasi
+                                                        </AlertDialogAction>
+                                                    </AlertDialogFooter>
+                                                </AlertDialogContent>
+                                            </AlertDialog>
                                         </div>
-                                        <div className="space-y-1">
-                                            <Label htmlFor="longitude" className="text-xs">Longitude</Label>
-                                            <Input id="longitude" type="number" step="any" {...form.register("longitude")} readOnly className="bg-muted h-8 text-xs" />
+                                    )}
+
+                                    {/* --- Mode: Create New Location --- */}
+                                    {locationMode === 'create' && (
+                                        <div className="space-y-3 p-3 rounded-lg border bg-blue-50/30">
+                                            <div className="space-y-1">
+                                                <Label htmlFor="newLocationName" className="text-xs font-medium">Nama Lokasi Baru</Label>
+                                                <Input
+                                                    id="newLocationName"
+                                                    value={newLocationName}
+                                                    onChange={(e) => setNewLocationName(e.target.value)}
+                                                    placeholder="e.g. Pos Budidaya Teluk Seriwe"
+                                                    className="h-9"
+                                                />
+                                            </div>
+                                            <div className="space-y-1">
+                                                <Label className="text-xs">Klik pada peta untuk memilih titik lokasi</Label>
+                                                <div className="h-[200px] w-full rounded-lg overflow-hidden border">
+                                                    <MapContainer center={[currentLatitude || -2.5, currentLongitude || 118.0] as any} zoom={5} className="h-full w-full">
+                                                        <TileLayer
+                                                            attribution={'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' as any}
+                                                            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                                                        />
+                                                        <LocationMarker
+                                                            onLocationSelect={handleLocationSelect}
+                                                            initialPosition={currentLatitude && currentLongitude ? [currentLatitude, currentLongitude] : undefined}
+                                                        />
+                                                    </MapContainer>
+                                                </div>
+                                            </div>
+                                            <div className="grid grid-cols-2 gap-3">
+                                                <div className="space-y-1">
+                                                    <Label htmlFor="latitude" className="text-xs">Latitude</Label>
+                                                    <Input id="latitude" type="number" step="any" {...form.register("latitude")} readOnly className="bg-muted h-8 text-xs" />
+                                                </div>
+                                                <div className="space-y-1">
+                                                    <Label htmlFor="longitude" className="text-xs">Longitude</Label>
+                                                    <Input id="longitude" type="number" step="any" {...form.register("longitude")} readOnly className="bg-muted h-8 text-xs" />
+                                                </div>
+                                            </div>
                                         </div>
-                                    </div>
+                                    )}
+
+                                    {/* Show selected location preview on map (when selecting existing) */}
+                                    {locationMode === 'select' && form.watch("locationId") && (
+                                        <div className="h-[150px] w-full rounded-lg overflow-hidden border">
+                                            <MapContainer center={[currentLatitude || -2.5, currentLongitude || 118.0] as any} zoom={10} className="h-full w-full">
+                                                <TileLayer
+                                                    attribution={'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' as any}
+                                                    url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                                                />
+                                                {currentLatitude && currentLongitude && (
+                                                    <Marker position={[currentLatitude, currentLongitude]} />
+                                                )}
+                                            </MapContainer>
+                                        </div>
+                                    )}
+
+                                    {/* No mode selected yet */}
+                                    {locationMode === null && (
+                                        <div className="rounded-lg border-2 border-dashed p-4 text-center text-sm text-muted-foreground">
+                                            Pilih salah satu opsi di atas untuk menentukan lokasi proyek.
+                                        </div>
+                                    )}
                                 </div>
+
                                 <div className="space-y-1">
                                     <div className="flex justify-between items-center">
                                         <Label htmlFor="address" className="text-xs">Alamat Pekerjaan</Label>
@@ -693,6 +1085,7 @@ export default function ProjectDialog({ project, trigger, open: controlledOpen, 
                                         {...form.register("address")}
                                         placeholder="Alamat akan terisi otomatis saat pin dipilih..."
                                         className="h-[60px] text-xs resize-none"
+                                        readOnly={locationMode === 'select' && !!form.watch("locationId")}
                                     />
                                 </div>
 

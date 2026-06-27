@@ -83,6 +83,12 @@ function getStatusColor(status?: string | null, progress?: number): {
         border: "border-slate-300",
         text: "text-slate-600",
     };
+    if (s === "postponed") return {
+        bg: "bg-yellow-200",
+        fill: "bg-yellow-500",
+        border: "border-yellow-400",
+        text: "text-yellow-700",
+    };
     // In Progress — color based on progress
     if (progress !== undefined && progress >= 80) return {
         bg: "bg-emerald-100",
@@ -109,6 +115,7 @@ function getStatusBadgeClass(status?: string | null): string {
     if (s === "done" || s === "completed") return "bg-emerald-100 text-emerald-700";
     if (s === "delayed") return "bg-red-100 text-red-700 animate-pulse";
     if (s === "upcoming") return "bg-slate-100 text-slate-600";
+    if (s === "postponed") return "bg-yellow-100 text-yellow-700";
     return "bg-blue-100 text-blue-700";
 }
 
@@ -172,6 +179,12 @@ function ProjectGanttRow({
                         {project.name}
                     </span>
                 </Link>
+                {project.projectTheme && (
+                    <div className="flex items-center justify-end gap-1 mt-0.5 text-purple-600 font-medium text-[9px] truncate" title={project.projectTheme}>
+                        <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="lucide lucide-tag"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/></svg>
+                        <span className="truncate">{project.projectTheme}</span>
+                    </div>
+                )}
                 <div className="flex items-center justify-end gap-1.5 mt-0.5">
                     <span className={`px-1 py-0 rounded text-[8px] font-bold uppercase tracking-wider ${isKontraktual
                         ? "bg-primary/10 text-primary"
@@ -271,6 +284,12 @@ function ProjectGanttRow({
                     <TooltipContent side="top" className="text-xs bg-white text-gray-800 border border-gray-200 shadow-lg max-w-[280px]">
                         <div className="space-y-1">
                             <div className="font-bold text-sm">{project.name}</div>
+                            {project.projectTheme && (
+                                <div className="flex items-center gap-1 text-purple-600 font-medium">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="lucide lucide-tag"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/></svg>
+                                    {project.projectTheme}
+                                </div>
+                            )}
                             <div className="flex items-center gap-1.5">
                                 <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${isKontraktual ? "bg-primary/10 text-primary" : "bg-purple-100 text-purple-600"}`}>
                                     {isKontraktual ? "Kontraktual" : "Non-Kontraktual"}
@@ -686,6 +705,10 @@ export default function DashboardGantt({ projects }: DashboardGanttProps) {
                             <div className="flex items-center gap-1.5">
                                 <div className="w-3 h-3 rounded-sm bg-slate-200 border border-slate-300" />
                                 <span className="text-[10px] text-muted-foreground">Upcoming</span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                                <div className="w-3 h-3 rounded-sm bg-yellow-200 border border-yellow-400" />
+                                <span className="text-[10px] text-muted-foreground">Postponed</span>
                             </div>
                             <div className="flex items-center gap-1.5">
                                 <div className="w-px h-3 bg-red-400" />

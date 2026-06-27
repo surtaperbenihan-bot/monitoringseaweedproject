@@ -1,8 +1,51 @@
 
 import { z } from 'zod';
-import { insertProjectSchema, insertProgressLogSchema, insertWorkItemSchema, insertAddendumSchema, insertProjectEventSchema, projects, progressLogs, workItems, projectAddendums, projectEvents } from './schema';
+import { insertLocationSchema, insertProjectSchema, insertProgressLogSchema, insertWorkItemSchema, insertAddendumSchema, insertProjectEventSchema, locations, projects, progressLogs, workItems, projectAddendums, projectEvents } from './schema';
 
 export const api = {
+  locations: {
+    list: {
+      method: 'GET' as const,
+      path: '/api/locations',
+      responses: {
+        200: z.array(z.custom<typeof locations.$inferSelect>()),
+      },
+    },
+    get: {
+      method: 'GET' as const,
+      path: '/api/locations/:id',
+      responses: {
+        200: z.custom<typeof locations.$inferSelect>(),
+        404: z.object({ message: z.string() }),
+      },
+    },
+    create: {
+      method: 'POST' as const,
+      path: '/api/locations',
+      input: insertLocationSchema,
+      responses: {
+        201: z.custom<typeof locations.$inferSelect>(),
+        400: z.object({ message: z.string() }),
+      },
+    },
+    update: {
+      method: 'PUT' as const,
+      path: '/api/locations/:id',
+      input: insertLocationSchema.partial(),
+      responses: {
+        200: z.custom<typeof locations.$inferSelect>(),
+        404: z.object({ message: z.string() }),
+      },
+    },
+    delete: {
+      method: 'DELETE' as const,
+      path: '/api/locations/:id',
+      responses: {
+        204: z.void(),
+        400: z.object({ message: z.string() }),
+      },
+    },
+  },
   projects: {
     list: {
       method: 'GET' as const,

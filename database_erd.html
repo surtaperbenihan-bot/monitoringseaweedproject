@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ERD Database Portal GIS</title>
+    <style>
+        body {
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background-color: #f8fafc;
+            color: #1e293b;
+            margin: 0;
+            padding: 40px 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .header {
+            text-align: center;
+            margin-bottom: 40px;
+        }
+        h1 {
+            color: #14532D;
+            margin-bottom: 10px;
+        }
+        p {
+            color: #475569;
+            max-width: 600px;
+            line-height: 1.6;
+        }
+        .mermaid-container {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.05);
+            border: 1px solid #e2e8f0;
+            width: 100%;
+            max-width: 1000px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h1>ERD Portal GIS (SQLite)</h1>
+        <p>Skema database aplikasi Portal GIS Direktorat Rumput Laut. Karena aplikasi ini sangat spesifik, setiap tabel berdiri sendiri (independen) tanpa relasi Foreign Key yang ketat.</p>
+    </div>
+
+    <div class="mermaid-container">
+        <div class="mermaid">
+        erDiagram
+            gis_layers {
+                INTEGER id PK "AUTOINCREMENT"
+                TEXT name "NOT NULL"
+                TEXT description "DEFAULT ''"
+                TEXT type "DEFAULT 'polygon'"
+                TEXT geojson_path "DEFAULT ''"
+                TEXT style_color "DEFAULT '#10B981'"
+                REAL style_opacity "DEFAULT 0.7"
+                INTEGER is_visible "DEFAULT 1"
+                TEXT symbology_type "DEFAULT 'single'"
+                TEXT symbology_field "DEFAULT ''"
+                TEXT symbology_colors "DEFAULT '{}'"
+                TEXT created_at "DEFAULT datetime('now')"
+            }
+            
+            articles {
+                INTEGER id PK "AUTOINCREMENT"
+                TEXT title "NOT NULL"
+                TEXT slug "UNIQUE NOT NULL"
+                TEXT content "DEFAULT ''"
+                TEXT excerpt "DEFAULT ''"
+                TEXT category "DEFAULT 'Umum'"
+                TEXT thumbnail "DEFAULT ''"
+                INTEGER featured "DEFAULT 0"
+                TEXT status "DEFAULT 'published'"
+                TEXT author "DEFAULT 'Admin'"
+                TEXT published_at "DEFAULT datetime('now')"
+                TEXT created_at "DEFAULT datetime('now')"
+            }
+            
+            story_maps {
+                INTEGER id PK "AUTOINCREMENT"
+                TEXT title "NOT NULL"
+                TEXT slug "UNIQUE NOT NULL"
+                TEXT description "DEFAULT ''"
+                TEXT cover_color "DEFAULT '#14532D'"
+                TEXT blocks "DEFAULT '[]'"
+                TEXT status "DEFAULT 'published'"
+                TEXT author "DEFAULT 'Admin'"
+                TEXT published_at "DEFAULT datetime('now')"
+                TEXT created_at "DEFAULT datetime('now')"
+            }
+            
+            activity_logs {
+                INTEGER id PK "AUTOINCREMENT"
+                TEXT user "DEFAULT 'Admin'"
+                TEXT action "NOT NULL"
+                TEXT target "NOT NULL"
+                TEXT detail "DEFAULT ''"
+                TEXT created_at "DEFAULT datetime('now')"
+            }
+
+            statistics_data {
+                INTEGER id PK "AUTOINCREMENT"
+                INTEGER year "NOT NULL"
+                TEXT category "NOT NULL"
+                TEXT region "NOT NULL"
+                REAL value "NOT NULL"
+                TEXT unit "DEFAULT ''"
+            }
+        </div>
+    </div>
+
+    <!-- Script Mermaid.js -->
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10.6.1/dist/mermaid.min.js"></script>
+    <script>
+        mermaid.initialize({ 
+            startOnLoad: true,
+            theme: 'base',
+            themeVariables: {
+                primaryColor: '#f1f5f9',
+                primaryTextColor: '#1e293b',
+                primaryBorderColor: '#10B981',
+                lineColor: '#94a3b8',
+                secondaryColor: '#14532D',
+                tertiaryColor: '#fff'
+            }
+        });
+    </script>
+</body>
+</html>
